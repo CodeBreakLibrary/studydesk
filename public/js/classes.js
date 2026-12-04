@@ -57,6 +57,7 @@
     { label: 'Rename', run: () => U.askText({ title: 'Rename class', label: 'Class name', value: cls.name,
       onSave: async (v) => { await S.put('classes', { ...cls, name: v.slice(0, 80) }); App.refresh(); } }) },
     { label: 'Edit details and color', run: () => classDialog(cls) },
+    ...(cls.gc && App.google.enabled() ? [{ label: 'Update from Google Classroom', run: () => App.google.updateClass(cls) }] : []),
     { label: 'Remove class', danger: true, run: () => removeClass(cls) },
   ]);
 
@@ -67,6 +68,7 @@
     const classes = S.all('classes').sort(byName);
     view.append(h('div', { class: 'head' }, h('h1', {}, 'Classes'),
       h('button', { type: 'button', class: 'btn primary', onclick: () => classDialog() }, 'Add class')));
+    if (App.google.enabled()) view.append(h('div', { class: 'row' }, App.google.classroomButton()));
 
     if (!classes.length) {
       view.append(h('div', { class: 'empty' },
@@ -241,6 +243,21 @@
     return () => { observer.disconnect(); for (const slot of [...running.keys()]) release(slot); task.destroy(); };
   }
 
+  /* Text for Ask AI. Scanned pages have none. */
+  async function pdfText(buffer) {
+    const lib = await loadPdfLibrary();
+    const task = lib.getDocument({ data: new Uint8Array(buffer.slice(0)), isEvalSupported: false });
+    try {
+      const doc = await task.promise;
+      let out = '';
+      for (let n = 1; n <= doc.numPages && out.length < 30000; n++) {
+        const content = await (await doc.getPage(n)).getTextContent();
+        out += content.items.map((i) => (i.str || '') + (i.hasEOL ? '\n' : '')).join('') + '\n\n';
+      }
+      return out.trim();
+    } finally { task.destroy(); }
+  }
+
   function renderLesson(view, id) {
     const lesson = S.get('lessons', id);
     if (!lesson) return App.missing(view);
@@ -260,7 +277,11 @@
       reader.className = `reader show-${which}`;
       for (const b of e.target.parentNode.children) b.setAttribute('aria-pressed', String(b === e.target));
     };
-    const actions = h('div', { class: 'row tools' });
+    let readText = async () => '';
+    const actions = h('div', { class: 'row tools' }, App.ai.button(() => ({ title: lesson.title, getContent: async () => {
+      const parts = [await readText(), area.value && `My notes:\n${area.value}`, lesson.kind === 'link' && `Link: ${lesson.url}`];
+      return parts.filter(Boolean).join('\n\n');
+    } })));
 
     view.append(
       h('a', { class: 'back', href: `#class-${lesson.classId}` }, `← ${(S.get('classes', lesson.classId) || {}).name || 'Class'}`),
@@ -306,13 +327,16 @@
         }) }, 'Open in another app'));
       }
       if (type.kind === 'pdf') {
+        readText = () => pdfText(buffer);
         const stop = await showPdf(preview, buffer);
         if (token !== App.token) stop(); else cleanup = stop;
       } else if (type.kind === 'image') {
         objectUrl = URL.createObjectURL(file);
         preview.replaceChildren(h('img', { src: objectUrl, alt: lesson.title }));
       } else if (type.kind === 'text') {
-        preview.replaceChildren(h('pre', {}, new TextDecoder().decode(buffer.slice(0, 300000))));
+        const words = new TextDecoder().decode(buffer.slice(0, 300000));
+        readText = async () => words;
+        preview.replaceChildren(h('pre', {}, words));
       } else {
         preview.replaceChildren(h('div', { class: 'empty' },
           h('p', {}, `${type.label} files can’t be previewed in the browser yet.`),
@@ -345,6 +369,9 @@
     return true;
   }
 
+  const noteBadge = (n) => n.kind !== 'gdoc' ? 'NOTE' : n.url.includes('/document/') ? 'DOC'
+    : n.url.includes('/spreadsheets/') ? 'SHEET' : n.url.includes('/presentation/') ? 'SLIDES' : 'DRIVE';
+
   function renderNotes(view, cls, notes) {
     view.append(h('div', { class: 'row tools' },
       h('button', { type: 'button', class: 'btn primary', onclick: U.guard(async () => {
@@ -352,16 +379,17 @@
         location.hash = `#note-${note.id}`;
       }) }, 'New note'),
       U.external('https://docs.new', { class: 'btn' }, 'Start a Google Doc ↗'),
-      h('button', { type: 'button', class: 'btn', onclick: () => gdocDialog(cls) }, 'Link a Google Doc')));
+      h('button', { type: 'button', class: 'btn', onclick: () => gdocDialog(cls) }, 'Link a Google Doc'),
+      App.google.noteButtons(cls)));
 
     if (!notes.length) {
       view.append(h('div', { class: 'empty' }, h('p', {}, 'Write quick notes here, or keep longer ones in Google Docs and link them to this class.')));
       return;
     }
     view.append(h('ul', { class: 'list' }, notes.sort((a, b) => b.updatedAt - a.updatedAt).map((n) => {
-      const inner = [h('span', { class: 'badge' }, n.kind === 'gdoc' ? 'GDOC' : 'NOTE'),
+      const inner = [h('span', { class: 'badge' }, noteBadge(n)),
         h('span', { class: 'main' }, h('strong', {}, n.title || 'Untitled note'),
-          h('small', {}, n.kind === 'gdoc' ? 'Opens in Google Docs ↗' : n.body.slice(0, 80) || 'Empty'))];
+          h('small', {}, n.kind === 'gdoc' ? 'Opens in Google ↗' : n.body.slice(0, 80) || 'Empty'))];
       return h('li', {},
         n.kind === 'gdoc' ? U.external(U.safeUrl(n.url) || '#classes', {}, inner) : h('a', { href: `#note-${n.id}` }, inner),
         moreButton(`Options for ${n.title || 'note'}`, () => U.menu(n.title || 'Note', [
@@ -387,6 +415,7 @@
       h('a', { class: 'back', href: `#notes-${note.classId}` }, `← ${(S.get('classes', note.classId) || {}).name || 'Class'}`),
       h('div', { class: 'editor' }, title, body,
         h('div', { class: 'row' }, status, h('span', { class: 'grow' }),
+          App.ai.button(() => ({ title: title.value || 'My note', getContent: () => body.value })),
           h('button', { type: 'button', class: 'btn', onclick: async () => {
             const content = [title.value, body.value].filter(Boolean).join('\n\n');
             try { await navigator.clipboard.writeText(content); U.toast('Copied. Paste it into any document.'); }

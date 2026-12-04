@@ -1,4 +1,4 @@
-# Study Desk (test version 0.1)
+# Study Desk (test version 0.2)
 
 A study app that runs in the phone's browser and can be added to the home screen.
 Everything a student adds is saved on their own device (guest mode).
@@ -9,12 +9,35 @@ Everything a student adds is saved on their own device (guest mode).
   PDFs, images and text preview inside the app. Office files are saved or shared to another app.
 - Notes: a notes box beside each lesson, class notes, and links to Google Docs
 - Calendar: month, week and upcoming views, repeating events, custom event types and colors
+- Ask AI: copies a lesson or note with a prompt, then opens ChatGPT, Claude or Gemini
+- Google (after setup below): create Docs, Sheets and Slides, attach Drive files, import Classroom
 - Tools: shortcuts to Docs, Slides, Sheets, Canva, ChatGPT, Claude, Gemini, plus your own links
 - Backup: export and import everything
 - Offline use after the first visit
 
 ## Not included yet
 Firebase sign-in, sync between devices, reminders, in-app Google Docs editing.
+
+## Switch on Google
+In console.cloud.google.com (your Firebase project works):
+
+1. APIs & Services > Library: enable Google Drive API, Google Picker API and Google Classroom API.
+2. Google Auth Platform (OAuth consent screen): choose External, keep it in Testing,
+   and add each tester's Google address as a test user.
+3. Add these scopes under Data Access: drive.file, classroom.courses.readonly,
+   classroom.coursework.me.readonly, classroom.courseworkmaterials.readonly,
+   classroom.announcements.readonly.
+4. Clients: create an OAuth client ID of type Web application.
+   Authorized JavaScript origin: https://codebreaklibrary.github.io
+5. Credentials: create an API key. Restrict it to the website
+   https://codebreaklibrary.github.io/* and to the Google Picker API.
+6. Put the client ID, API key and project number in `public/config.js`.
+
+School accounts, especially for students under 18, usually need the school's
+Google administrator to allow the app first.
+
+Classroom import brings in classes, links to attached files, and due dates.
+It does not download the files, and it only reads from Classroom.
 
 ## Put it online with GitHub Pages
 In the repository, open Settings, then Pages, and set Source to "GitHub Actions".

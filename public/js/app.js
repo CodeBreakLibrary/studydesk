@@ -77,6 +77,7 @@
     const flush = () => { if (App.flush) App.flush(); };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
     window.addEventListener('pagehide', flush);
+    App.google.prepare();
     await show(true);
 
     if (!S.persistent) notice('This browser isn’t letting the app save. What you add will disappear when you close it. Try without private browsing.');

@@ -150,7 +150,8 @@
     const keep = (list, map) => rows(list).filter((r) => id(r.id)).map(map);
     const data = {
       classes: keep(raw.classes, (r) => ({ id: r.id, name: text(r.name, 80) || 'Class', teacher: text(r.teacher, 80),
-        section: text(r.section, 80), color: color(r.color), createdAt: Number(r.createdAt) || 0, example: !!r.example })),
+        section: text(r.section, 80), color: color(r.color), createdAt: Number(r.createdAt) || 0, example: !!r.example, gc: text(r.gc, 40),
+        gcSeen: Array.isArray(r.gcSeen) ? r.gcSeen.filter(id) : [] })),
       lessons: keep(raw.lessons, (r) => ({ id: r.id, classId: text(r.classId, 40), title: text(r.title, 160) || 'Lesson',
         kind: r.kind === 'link' ? 'link' : 'file', fileName: text(r.fileName, 200), size: Number(r.size) || 0,
         url: U.safeUrl(r.url) || '', note: text(r.note), addedAt: Number(r.addedAt) || 0 })),

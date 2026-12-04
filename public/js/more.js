@@ -89,6 +89,7 @@
             await S.replaceAll({ meta: [{ ...S.settings(), seeded: true }] });
             location.hash = '#classes';
           }), 'danger'))),
+      App.google.panel(),
       h('section', { class: 'panel' }, h('h2', {}, 'Calendar'),
         U.field('Week starts on', weekStart),
         h('div', { class: 'row' }, button('Event types and colors', App.calendar.typesDialog))),
@@ -97,7 +98,7 @@
         h('p', {}, 'Android: open this page in Chrome, tap the menu, then Add to Home screen or Install app.')),
       U.safeUrl(config.feedbackUrl) && h('section', { class: 'panel' }, h('h2', {}, 'Feedback'),
         h('p', {}, 'Tell us what worked and what didn’t.'), h('div', { class: 'row' }, U.external(U.safeUrl(config.feedbackUrl), { class: 'btn primary' }, 'Send feedback ↗'))),
-      h('p', { class: 'muted' }, 'Test version 0.1. Sign-in, sync between devices and reminders aren’t included yet.'));
+      h('p', { class: 'muted' }, 'Test version 0.2. Sign-in, sync between devices and reminders aren’t included yet.'));
   }
 
   App.more = { renderTools, renderMore };
