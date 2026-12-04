@@ -1,8 +1,8 @@
 /* Offline support. Online devices always get the newest files; the saved copy is used without a connection. */
-const CACHE = 'study-desk-v4';
+const CACHE = 'study-desk-v5';
 const SHELL = [
   './', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/util.js', 'js/store.js', 'js/ai.js', 'js/google.js', 'js/classes.js', 'js/calendar.js', 'js/more.js', 'js/app.js',
+  'js/util.js', 'js/store.js', 'js/ai.js', 'js/google.js', 'js/sync.js', 'js/classes.js', 'js/calendar.js', 'js/more.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
 ];
@@ -22,10 +22,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (url.origin !== self.location.origin && !fonts) return;
+  /* Versioned library files never change, so the saved copy is used first. */
+  const library = url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
+  if (url.origin !== self.location.origin && !fonts && !library) return;
 
   const fetchAndKeep = async () => {
-    const response = await fetch(request, fonts ? undefined : { cache: 'no-cache' });
+    const response = await fetch(request, fonts || library ? undefined : { cache: 'no-cache' });
     if (response.ok || response.type === 'opaque') {
       const cache = await caches.open(CACHE);
       await cache.put(request, response.clone());
@@ -35,7 +37,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const saved = await caches.match(request);
-    if (fonts && saved) return saved;
+    if ((fonts || library) && saved) return saved;
     try {
       return await fetchAndKeep();
     } catch (err) {

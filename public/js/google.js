@@ -161,7 +161,7 @@
     return found && /^[\w-]+$/.test(found) ? found : null;
   }
 
-  const savable = (lessons) => (pickerEnabled() ? lessons.filter((l) => l.kind === 'link' && driveId(l.url)) : []);
+  const savable = (lessons) => (pickerEnabled() ? lessons.filter((l) => (l.kind === 'link' || !S.hasFile(l.id)) && driveId(l.url)) : []);
 
   const download = async (url) => (await request(url)).blob();
   const exportPdf = (id) => download(`${DRIVE_FILES}/${encodeURIComponent(id)}/export?mimeType=application/pdf`);

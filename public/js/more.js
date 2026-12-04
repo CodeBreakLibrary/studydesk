@@ -47,7 +47,7 @@
       const data = S.readBackup(await file.text());
       if (!data) { U.toast('That isn’t a Study Desk backup file.'); return; }
       const ok = await U.confirm('Replace what’s on this device?',
-        `The backup has ${data.classes.length} ${data.classes.length === 1 ? 'class' : 'classes'}, ${U.plural(data.lessons.length, 'lesson')} and ${U.plural(data.notes.length, 'note')}. Importing it deletes what is here now.`, 'Replace');
+        `The backup has ${data.classes.length} ${data.classes.length === 1 ? 'class' : 'classes'}, ${U.plural(data.lessons.length, 'lesson')} and ${U.plural(data.notes.length, 'note')}. Importing it deletes what is here now${App.sync.linked() ? ', in your account too' : ''}.`, 'Replace');
       if (!ok) return;
       await S.replaceAll(data);
       U.toast('Backup imported');
@@ -72,7 +72,8 @@
     view.append(
       h('div', { class: 'head' }, h('h1', {}, 'More')),
       h('section', { class: 'panel' }, h('h2', {}, 'Your data'),
-        h('p', {}, 'You’re using guest mode. Classes, files, notes and events are saved only in this browser. Clearing browser data or losing the phone erases them, so export a backup now and then.'),
+        h('p', {}, App.sync.linked() ? 'Classes, calendar and notes are kept on this device and synced to your account. Uploaded files are only on this device, so export a backup now and then.'
+          : 'You’re using guest mode. Classes, files, notes and events are saved only in this browser. Clearing browser data or losing the phone erases them, so export a backup now and then.'),
         usage,
         h('div', { class: 'row' },
           button('Export backup', (e) => U.busy(e.currentTarget, U.guard(async () => U.saveFile(await S.exportBackup(), `study-desk-backup-${U.today()}.json`))), 'primary'),
@@ -85,10 +86,11 @@
             App.refresh();
           })),
           button('Delete everything', U.guard(async () => {
-            if (!await U.confirm('Delete everything?', 'All classes, files, notes and events on this device will be erased. You can’t undo it.', 'Delete everything')) return;
+            if (!await U.confirm('Delete everything?', `All classes, files, notes and events will be erased ${App.sync.where()}. You can’t undo it.`, 'Delete everything')) return;
             await S.replaceAll({ meta: [{ ...S.settings(), seeded: true }] });
             location.hash = '#classes';
           }), 'danger'))),
+      App.sync.panel(),
       App.google.panel(),
       h('section', { class: 'panel' }, h('h2', {}, 'Calendar'),
         U.field('Week starts on', weekStart),
@@ -98,7 +100,7 @@
         h('p', {}, 'Android: open this page in Chrome, tap the menu, then Add to Home screen or Install app.')),
       U.safeUrl(config.feedbackUrl) && h('section', { class: 'panel' }, h('h2', {}, 'Feedback'),
         h('p', {}, 'Tell us what worked and what didn’t.'), h('div', { class: 'row' }, U.external(U.safeUrl(config.feedbackUrl), { class: 'btn primary' }, 'Send feedback ↗'))),
-      h('p', { class: 'muted' }, 'Test version 0.4. Sign-in, sync between devices and reminders aren’t included yet.'));
+      h('p', { class: 'muted' }, 'Test version 0.5. Reminders aren’t included yet.'));
   }
 
   App.more = { renderTools, renderMore };

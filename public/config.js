@@ -10,4 +10,8 @@ window.STUDY_CONFIG = {
     apiKey: 'AIzaSyAdeR6J9N_QEL2Yt1M8PuH2mhfOpBFa_eQ',
     projectNumber: '439207448354',
   },
+  /* Sign-in and sync: paste the firebaseConfig values from the Firebase console, for example
+     firebase: { apiKey: '...', authDomain: '...', projectId: '...', appId: '...' },
+     These are safe to publish. Access is controlled by firestore.rules. Never add a service account key. */
+  firebase: null,
 };

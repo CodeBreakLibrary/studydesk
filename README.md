@@ -1,4 +1,4 @@
-# Study Desk (test version 0.4)
+# Study Desk (test version 0.5)
 
 A study app that runs in the phone's browser and can be added to the home screen.
 Everything a student adds is saved on their own device (guest mode).
@@ -16,7 +16,18 @@ Everything a student adds is saved on their own device (guest mode).
 - Offline use after the first visit
 
 ## Not included yet
-Firebase sign-in, sync between devices, reminders, in-app Google Docs editing.
+Reminders, in-app Google Docs editing, syncing of uploaded files.
+
+## Switch on sign-in and sync
+In console.firebase.google.com:
+
+1. Create a project, or add Firebase to the existing Google Cloud project.
+2. Authentication: enable the Google provider. Under Settings, Authorized domains, add codebreaklibrary.github.io
+3. Firestore Database: create it in production mode, region asia-southeast1.
+4. In the Rules tab, replace everything with the contents of `firestore.rules`, then Publish.
+5. Project settings: register a Web app and copy its config into `firebase` in `public/config.js`.
+
+Text records sync (classes, calendar, notes, lesson titles and links). Files stay on each device.
 
 ## Switch on Google
 In console.cloud.google.com (your Firebase project works):
@@ -68,7 +79,8 @@ Put your Google Form link in `public/config.js`.
 Edit the files and deploy again. If you add a new file, also list it in `public/sw.js`.
 
 ## Where the code is
-    public/js/store.js     saving, backup, examples (add Firebase sync here)
+    public/js/store.js     saving, backup, examples
+    public/js/sync.js      sign-in and sync
     public/js/classes.js   classes, lessons, notes
     public/js/calendar.js  calendar
     public/js/more.js      tools and settings

@@ -5,6 +5,7 @@
   const RECORDS = ['classes', 'lessons', 'notes', 'events', 'meta'];
   const cache = Object.fromEntries(RECORDS.map((s) => [s, new Map()]));
   const memoryFiles = new Map();
+  const fileIds = new Set(); // which lessons have their file on this device
   let db = null;
 
   App.COLORS = ['#3457d5', '#0f7b6c', '#2f7d32', '#a8620a', '#c2410c', '#b4235a', '#6d3fc0', '#475569'];
@@ -37,6 +38,19 @@
     });
   }
 
+  async function erase(name, id) {
+    if (db) await run(name, 'readwrite', (tx) => tx.objectStore(name).delete(id));
+    cache[name].delete(id);
+  }
+  async function eraseFile(id) {
+    if (db) await run('files', 'readwrite', (tx) => tx.objectStore('files').delete(id));
+    memoryFiles.delete(id);
+    fileIds.delete(id);
+  }
+  async function changed(name, id) {
+    if (store.onChange && !(name === 'meta' && id === 'sync')) await store.onChange(name, id);
+  }
+
   const store = {
     persistent: true,
 
@@ -47,6 +61,7 @@
           const rows = await run(name, 'readonly', (tx) => tx.objectStore(name).getAll());
           for (const row of rows) cache[name].set(row.id, row);
         }
+        for (const key of await run('files', 'readonly', (tx) => tx.objectStore('files').getAllKeys())) fileIds.add(key);
       } catch (err) {
         console.warn('Saving is unavailable:', err);
         db = null;
@@ -61,25 +76,42 @@
     async put(name, row) {
       if (db) await run(name, 'readwrite', (tx) => tx.objectStore(name).put(row));
       cache[name].set(row.id, row);
+      await changed(name, row.id);
       return row;
     },
     async remove(name, id) {
-      if (db) await run(name, 'readwrite', (tx) => tx.objectStore(name).delete(id));
-      cache[name].delete(id);
+      await erase(name, id);
+      await changed(name, id);
     },
+    /* A change arriving from the account: saved without being queued to send back. */
+    async apply(name, id, row) {
+      if (!RECORDS.includes(name) || id === 'sync') return false;
+      const old = cache[name].get(id);
+      if (row) {
+        if (old && JSON.stringify(old) === JSON.stringify(row)) return false;
+        if (db) await run(name, 'readwrite', (tx) => tx.objectStore(name).put(row));
+        cache[name].set(id, row);
+        return true;
+      }
+      if (name === 'lessons') await eraseFile(id);
+      if (!old) return false;
+      await erase(name, id);
+      return true;
+    },
+    hasFile: (id) => fileIds.has(id),
 
     async putFile(id, blob) {
       const row = { id, buffer: await blob.arrayBuffer() };
       if (db) await run('files', 'readwrite', (tx) => tx.objectStore('files').put(row));
       else memoryFiles.set(id, row);
+      fileIds.add(id);
     },
     async getFile(id) {
       const row = db ? await run('files', 'readonly', (tx) => tx.objectStore('files').get(id)) : memoryFiles.get(id);
       return row ? row.buffer : null;
     },
     async removeLesson(id) {
-      if (db) await run('files', 'readwrite', (tx) => tx.objectStore('files').delete(id));
-      memoryFiles.delete(id);
+      await eraseFile(id);
       await store.remove('lessons', id);
     },
     async removeClass(id) {
@@ -90,8 +122,11 @@
     },
 
     /* Replace or clear everything in one transaction, so a failure leaves the old data intact. */
-    async replaceAll(data) {
+    async replaceAll(data, { keepSync = true } = {}) {
       const files = data.files || [];
+      const link = keepSync && store.get('meta', 'sync');
+      if (link) data = { ...data, meta: [...(data.meta || []).filter((m) => m.id !== 'sync'), link] };
+      const touched = new Set(RECORDS.flatMap((name) => [...cache[name].keys(), ...(data[name] || []).map((r) => r.id)].map((id) => `${name} ${id}`)));
       if (db) {
         await run([...RECORDS, 'files'], 'readwrite', (tx) => {
           for (const name of [...RECORDS, 'files']) tx.objectStore(name).clear();
@@ -105,7 +140,12 @@
       }
       memoryFiles.clear();
       if (!db) for (const row of files) memoryFiles.set(row.id, row);
+      fileIds.clear();
+      for (const row of files) fileIds.add(row.id);
+      if (link) for (const key of touched) await changed(...key.split(' '));
     },
+    /* Clears this device only. Nothing is deleted from the account. */
+    wipe: () => store.replaceAll({ meta: [{ ...store.settings(), seeded: true }] }, { keepSync: false }),
 
     settings: () => ({ id: 'settings', weekStart: 1, calView: 'month', ...store.get('meta', 'settings') }),
     saveSettings: (changes) => store.put('meta', { ...store.settings(), ...changes }),
@@ -127,7 +167,7 @@
 
   store.exportBackup = async () => {
     const data = { app: 'study-desk', version: 1, exportedAt: new Date().toISOString() };
-    for (const name of RECORDS) data[name] = store.all(name);
+    for (const name of RECORDS) data[name] = store.all(name).filter((r) => !(name === 'meta' && r.id === 'sync'));
     data.files = [];
     for (const lesson of store.all('lessons')) {
       if (lesson.kind !== 'file') continue;
@@ -180,6 +220,12 @@
       data.files = keep(raw.files, (f) => ({ id: f.id, buffer: fromBase64(text(f.data, Infinity)) }));
     } catch { return null; }
     return data;
+  };
+
+  /* One record from outside, checked the same way as a backup. */
+  store.clean = (name, row) => {
+    const data = store.readBackup(JSON.stringify({ app: 'study-desk', version: 1, [name]: [row] }));
+    return (data && data[name] && data[name][0]) || null;
   };
 
   /* ---------- Example content, clearly marked ---------- */

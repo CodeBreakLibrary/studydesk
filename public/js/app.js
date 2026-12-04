@@ -41,6 +41,7 @@
       for (const a of document.querySelectorAll('[data-nav]')) {
         if (a.dataset.nav === section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }
+      App.sync.paint();
       window.scrollTo(0, navigated ? 0 : scroll);
     }).catch((err) => { console.error(err); U.toast('Something went wrong. Reload the page.'); });
     return queue;
@@ -82,6 +83,7 @@
     window.addEventListener('pagehide', flush);
     App.google.prepare();
     await show(true);
+    App.sync.prepare();
 
     if (!S.persistent) notice('This browser isn’t letting the app save. What you add will disappear when you close it. Try without private browsing.');
     if (config.preview) return;

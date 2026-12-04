@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each signed-in student can reach only their own records. Everything else is refused.
+    match /users/{uid}/items/{item} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['c', 'id', 'data', 'deleted', 'updatedAt', 'syncedAt'])
+        && request.resource.data.c in ['classes', 'lessons', 'notes', 'events', 'meta']
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 900000
+        && request.resource.data.deleted is bool
+        && request.resource.data.updatedAt is number
+        && request.resource.data.syncedAt == request.time;
+    }
+  }
+}

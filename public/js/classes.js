@@ -46,7 +46,7 @@
     const notes = S.where('notes', 'classId', cls.id).length;
     const events = S.where('events', 'classId', cls.id).length;
     const ok = await U.confirm(`Remove ${cls.name}?`,
-      `This deletes ${U.plural(lessons, 'lesson')}, ${U.plural(notes, 'note')} and ${U.plural(events, 'calendar event')} from this device. You can’t undo it.`,
+      `This deletes ${U.plural(lessons, 'lesson')}, ${U.plural(notes, 'note')} and ${U.plural(events, 'calendar event')} ${App.sync.where()}. You can’t undo it.`,
       'Remove class');
     if (!ok) return;
     await U.guard(S.removeClass)(cls.id);
@@ -147,7 +147,7 @@
   }
 
   async function removeLesson(lesson) {
-    if (!await U.confirm(`Remove ${lesson.title}?`, 'This deletes the lesson and your notes on it from this device.', 'Remove lesson')) return;
+    if (!await U.confirm(`Remove ${lesson.title}?`, `This deletes the lesson and your notes on it ${App.sync.where()}.`, 'Remove lesson')) return;
     await U.guard(S.removeLesson)(lesson.id);
     if (location.hash.startsWith('#lesson-')) location.hash = `#class-${lesson.classId}`; else App.refresh();
   }
@@ -180,7 +180,7 @@
     view.append(h('ul', { class: 'list' }, lessons.sort((a, b) => b.addedAt - a.addedAt).map((l) => {
       const type = l.kind === 'link' ? { label: 'LINK' } : U.fileType(l.fileName) || { label: 'FILE' };
       const detail = [l.kind === 'file' ? U.fmtSize(l.size) : new URL(U.safeUrl(l.url) || 'https://unknown').hostname,
-        l.kind === 'file' && l.url && 'Drive backup',
+        l.kind === 'file' && !S.hasFile(l.id) ? 'not on this device' : l.kind === 'file' && l.url && 'Drive backup',
         l.note && 'has your notes'].filter(Boolean).join(' · ');
       return h('li', {},
         h('a', { href: `#lesson-${l.id}` }, h('span', { class: 'badge' }, type.label),
@@ -271,6 +271,21 @@
     } finally { task.destroy(); }
   }
 
+  /* For a lesson that synced from another device without its file. */
+  function attachButton(lesson) {
+    const input = h('input', { id: 'attach', class: 'visually-hidden', type: 'file', accept: U.accept,
+      onchange: U.guard(async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!U.fileType(file.name) || file.size > MAX_FILE) { U.toast('Choose a supported file under 50 MB.'); return; }
+        await S.putFile(lesson.id, file);
+        await S.put('lessons', { ...S.get('lessons', lesson.id), fileName: file.name, size: file.size });
+        await App.refresh();
+      }) });
+    return h('label', { class: 'btn file' }, 'Add the file here', input);
+  }
+
   function renderLesson(view, id) {
     const lesson = S.get('lessons', id);
     if (!lesson) return App.missing(view);
@@ -334,7 +349,11 @@
       const buffer = await S.getFile(id);
       if (token !== App.token) return;
       if (!buffer || !type) {
-        preview.replaceChildren(h('div', { class: 'empty' }, h('p', {}, backup ? 'The saved copy is missing. Use Open in Drive.' : 'The file is missing. Remove this lesson and upload it again.')));
+        const canSave = App.google.savable([lesson]).length > 0;
+        preview.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'This file isn’t on this device. Files don’t sync between devices.'),
+          h('div', { class: 'row' },
+            canSave && h('button', { type: 'button', class: 'btn primary', onclick: () => App.google.saveFiles([lesson]) }, 'Download again from Drive'),
+            attachButton(lesson))));
         return;
       }
       const file = new File([buffer], lesson.fileName, { type: type.mime });
@@ -381,7 +400,7 @@
   }
 
   async function removeNote(note) {
-    const message = note.kind === 'gdoc' ? 'This removes the link here. The document stays in your Google Drive.' : 'This deletes the note from this device.';
+    const message = note.kind === 'gdoc' ? 'This removes the link here. The document stays in your Google Drive.' : `This deletes the note ${App.sync.where()}.`;
     if (!await U.confirm(`Remove ${note.title || 'this note'}?`, message, 'Remove')) return false;
     await U.guard(S.remove)('notes', note.id);
     return true;
