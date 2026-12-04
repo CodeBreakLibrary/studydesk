@@ -65,6 +65,9 @@
   }
 
   async function start() {
+    /* iPhone only shows pressed styles when a touch listener exists. */
+    document.addEventListener('touchstart', () => {}, { passive: true });
+
     const config = window.STUDY_CONFIG || {};
     await S.init();
     if (config.preview && !S.settings().seeded && !S.all('classes').length) {

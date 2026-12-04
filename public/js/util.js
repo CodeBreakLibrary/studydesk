@@ -106,6 +106,34 @@ window.App = window.App || {};
     try { return await fn(...args); } catch (err) { console.error(err); U.toast(U.errorText(err)); }
   };
 
+  /* Shows a spinner on a button while its task runs, and ignores repeat taps. */
+  U.busy = async (button, run) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.classList.add('busy');
+    button.setAttribute('aria-busy', 'true');
+    try { await run(); } finally {
+      button.disabled = false;
+      button.classList.remove('busy');
+      button.removeAttribute('aria-busy');
+    }
+  };
+
+  U.progress = (title) => {
+    const bar = h('progress', { max: 1, value: 0, 'aria-label': title });
+    const percent = h('strong', {}, '0%');
+    const detail = h('p', { class: 'muted break', role: 'status' }, 'Starting\u2026');
+    const m = U.modal({ title, content: [bar, percent, detail, h('p', { class: 'muted' }, 'Keep the app open until this finishes.')] });
+    return {
+      update(done, total, text) {
+        bar.value = total ? done / total : 0;
+        percent.textContent = `${Math.round(bar.value * 100)}%`;
+        detail.textContent = text;
+      },
+      close: m.close,
+    };
+  };
+
   /* Dialogs. onSubmit may return a string to show it as an error and stay open. */
   U.modal = ({ title, content, submitLabel = 'Save', onSubmit, danger, extra, onClose }) => {
     const error = h('p', { class: 'error', role: 'alert', hidden: true });

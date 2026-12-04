@@ -97,6 +97,7 @@
         const mimeType = KINDS[kind.value][1];
         /* Not awaited: the dialog closes while Google's sign-in window opens from this same tap. */
         withAccess(DRIVE, async () => {
+          U.toast('Creating your file\u2026');
           const file = await api('https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: title, mimeType }) });
           const url = U.safeUrl(file.webViewLink);
@@ -111,7 +112,7 @@
   }
 
   function pick(cls) {
-    withAccess(DRIVE, async () => {
+    return withAccess(DRIVE, async () => {
       await load('https://apis.google.com/js/api.js');
       await new Promise((resolve, reject) => gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('offline')) }));
       new google.picker.PickerBuilder()
@@ -138,7 +139,7 @@
   function noteButtons(cls) {
     if (!enabled()) return null;
     return [h('button', { type: 'button', class: 'btn', onclick: () => createDialog(cls) }, 'New Doc, Sheet or Slides'),
-      pickerEnabled() && h('button', { type: 'button', class: 'btn', onclick: () => pick(cls) }, 'Attach from Drive')];
+      pickerEnabled() && h('button', { type: 'button', class: 'btn', onclick: (e) => U.busy(e.currentTarget, () => pick(cls)) }, 'Attach from Drive')];
   }
 
   /* ---------- Classroom import ---------- */
@@ -192,11 +193,12 @@
     return { date: `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`, allDay: false, start: clock(end - 30), end: clock(end) };
   }
 
-  async function importCourse(course) {
+  async function importCourse(course, step) {
     const parts = [['courseWorkMaterials', 'courseWorkMaterial', 'materials'], ['courseWork', 'courseWork', 'classwork'], ['announcements', 'announcements', 'announcements']];
     const results = {};
     const failed = [];
     for (const [path, key, label] of parts) {
+      step(`reading ${label}`);
       try { results[path] = await listAll(`courses/${encodeURIComponent(course.id)}/${path}`, key); } catch (err) {
         if (err.status === 401) throw err;
         console.warn(err);
@@ -205,6 +207,7 @@
       }
     }
 
+    step('saving to this device');
     const existing = S.where('classes', 'gc', course.id)[0];
     const cls = existing || { id: stableId('gc', course.id), createdAt: Date.now(), name: String(course.name || 'Class').slice(0, 80),
       teacher: '', section: String(course.section || '').slice(0, 80), color: App.COLORS[S.all('classes').length % App.COLORS.length], gc: course.id };
@@ -243,18 +246,32 @@
     return { lessons, deadlines, failed, name: cls.name };
   }
 
+  let importing = false;
   async function runImport(courses) {
-    U.toast('Importing from Classroom…');
+    if (importing) { U.toast('An import is already running.'); return; }
+    importing = true;
+    const progress = U.progress('Importing from Classroom');
+    const total = courses.length * 4; // three downloads and one save per class
     const done = [];
-    for (const course of courses) done.push(await importCourse(course));
-    await App.refresh();
+    let steps = 0;
+    try {
+      for (const [i, course] of courses.entries()) {
+        done.push(await importCourse(course, (what) => progress.update(steps++, total, `Class ${i + 1} of ${courses.length}: ${course.name}, ${what}`)));
+      }
+      progress.update(total, total, 'Done');
+    } finally {
+      importing = false;
+      progress.close();
+      await App.refresh();
+    }
     U.modal({ title: 'Import finished', content: h('ul', {}, done.map((r) => h('li', {},
       `${r.name}: ${U.plural(r.lessons, 'new lesson')}, ${U.plural(r.deadlines, 'new deadline')}`,
-      r.failed.length ? `. Couldn’t read ${r.failed.join(', ')}.` : ''))) });
+      r.failed.length ? `. Couldn\u2019t read ${r.failed.join(', ')}.` : ''))) });
   }
 
   function chooseCourses() {
-    withAccess(CLASSROOM, async () => {
+    return withAccess(CLASSROOM, async () => {
+      U.toast('Getting your classes\u2026');
       const courses = await listCourses();
       if (!courses.length) { U.toast('No active classes where this account is a student.'); return; }
       const boxes = courses.map((c) => h('input', { type: 'checkbox', checked: true, value: c.id }));
@@ -263,19 +280,20 @@
         onSubmit: () => {
           const chosen = courses.filter((c, i) => boxes[i].checked);
           if (!chosen.length) return 'Choose at least one class.';
-          runImport(chosen).catch((err) => { App.refresh(); U.toast(explain(err)); });
+          runImport(chosen).catch((err) => U.toast(explain(err)));
           return undefined;
         } });
     });
   }
 
   const updateClass = (cls) => withAccess(CLASSROOM, async () => {
+    U.toast('Checking Classroom\u2026');
     const course = (await listCourses()).find((c) => c.id === cls.gc);
     if (!course) { U.toast('This class isn’t active in that Google account.'); return; }
     await runImport([course]);
   });
 
-  const classroomButton = () => enabled() && h('button', { type: 'button', class: 'btn', onclick: chooseCourses }, 'Import from Google Classroom');
+  const classroomButton = () => enabled() && h('button', { type: 'button', class: 'btn', onclick: (e) => U.busy(e.currentTarget, chooseCourses) }, 'Import from Google Classroom');
 
   function panel() {
     if (U.inPreview()) return null;

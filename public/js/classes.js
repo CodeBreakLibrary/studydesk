@@ -75,7 +75,7 @@
         h('p', {}, 'No classes yet. Add one for each subject, then upload your teacher’s files into it.'),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn primary', onclick: () => classDialog() }, 'Add your first class'),
-          h('button', { type: 'button', class: 'btn', onclick: U.guard(async () => { await S.loadExamples(); App.refresh(); }) }, 'Try with examples'))));
+          h('button', { type: 'button', class: 'btn', onclick: (e) => U.busy(e.currentTarget, U.guard(async () => { await S.loadExamples(); await App.refresh(); })) }, 'Try with examples'))));
       return;
     }
 
@@ -156,7 +156,14 @@
 
   function renderLessons(view, cls, lessons) {
     const input = h('input', { id: 'upload', class: 'visually-hidden', type: 'file', multiple: true, accept: U.accept,
-      onchange: (e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(cls, files); } });
+      onchange: (e) => {
+        const files = [...e.target.files];
+        e.target.value = '';
+        const label = e.target.parentNode;
+        label.classList.add('busy');
+        U.toast(`Adding ${U.plural(files.length, 'file')}\u2026`);
+        addFiles(cls, files).finally(() => label.classList.remove('busy'));
+      } });
     view.append(h('div', { class: 'row tools' },
       h('label', { class: 'btn primary file' }, 'Upload files', input),
       h('button', { type: 'button', class: 'btn', onclick: () => linkDialog(cls) }, 'Add link')));

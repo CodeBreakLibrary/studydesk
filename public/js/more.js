@@ -75,7 +75,7 @@
         h('p', {}, 'You’re using guest mode. Classes, files, notes and events are saved only in this browser. Clearing browser data or losing the phone erases them, so export a backup now and then.'),
         usage,
         h('div', { class: 'row' },
-          button('Export backup', U.guard(async () => U.saveFile(await S.exportBackup(), `study-desk-backup-${U.today()}.json`)), 'primary'),
+          button('Export backup', (e) => U.busy(e.currentTarget, U.guard(async () => U.saveFile(await S.exportBackup(), `study-desk-backup-${U.today()}.json`))), 'primary'),
           h('label', { class: 'btn file' }, 'Import backup', file),
           button(hasExamples ? 'Remove examples' : 'Add examples', U.guard(async () => {
             if (hasExamples) {
@@ -98,7 +98,7 @@
         h('p', {}, 'Android: open this page in Chrome, tap the menu, then Add to Home screen or Install app.')),
       U.safeUrl(config.feedbackUrl) && h('section', { class: 'panel' }, h('h2', {}, 'Feedback'),
         h('p', {}, 'Tell us what worked and what didn’t.'), h('div', { class: 'row' }, U.external(U.safeUrl(config.feedbackUrl), { class: 'btn primary' }, 'Send feedback ↗'))),
-      h('p', { class: 'muted' }, 'Test version 0.2. Sign-in, sync between devices and reminders aren’t included yet.'));
+      h('p', { class: 'muted' }, 'Test version 0.3. Sign-in, sync between devices and reminders aren’t included yet.'));
   }
 
   App.more = { renderTools, renderMore };

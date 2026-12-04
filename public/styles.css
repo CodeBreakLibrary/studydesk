@@ -80,6 +80,18 @@ main > .tools { justify-content: flex-start; }
 .notice { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 8px; background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; font-size: .9rem; }
 .notice p { flex: 1; min-width: 0; }
 
+/* Press and busy feedback */
+.btn, .more, .filter, .segment > *, .tabs a, .tool, .cell, .date, .list li > a, .list li > button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform .1s, filter .1s, background-color .15s; }
+@media (hover: hover) { .btn:hover, .filter:hover, .tool:hover, .cell:hover, .date:hover { filter: brightness(.96); } }
+.btn:active, .more:active, .filter:active, .segment > :active, .tool:active { transform: scale(.95); filter: brightness(.88); }
+.cell:has(> a:active) { transform: scale(.98); }
+.tabs a:active, .date:active, .list li > a:active, .list li > button:active { background: var(--surface-2); filter: brightness(.92); }
+.btn.busy { position: relative; pointer-events: none; opacity: .8; }
+.btn.busy::after { content: ""; width: 14px; height: 14px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+progress { width: 100%; height: 14px; accent-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .btn, .more, .cell, .tool { transition: none; } .btn.busy::after { animation-duration: 2s; } }
+
 /* Class cells */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .cell { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 6px 16px 16px 6px; overflow: hidden; min-width: 0; }
