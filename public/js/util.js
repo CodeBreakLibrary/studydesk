@@ -76,6 +76,7 @@ window.App = window.App || {};
     webp: ['WEBP', 'image/webp', 'image'],
   };
   U.accept = Object.keys(TYPES).map((e) => '.' + e).join(',');
+  U.extFor = (mime) => Object.keys(TYPES).find((e) => TYPES[e][1] === mime) || '';
   U.ext = (name) => (String(name).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
   U.fileType = (name) => {
     const t = Object.prototype.hasOwnProperty.call(TYPES, U.ext(name)) ? TYPES[U.ext(name)] : null;

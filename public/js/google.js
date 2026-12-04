@@ -78,11 +78,12 @@
       onSubmit: () => { go(); } });
   }
 
-  async function api(url, options = {}) {
+  async function request(url, options = {}) {
     const response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token.value}` } });
     if (!response.ok) throw Object.assign(new Error(`Google ${response.status}`), { status: response.status });
-    return response.json();
+    return response;
   }
+  const api = async (url, options) => (await request(url, options)).json();
 
   /* ---------- Docs, Sheets, Slides, Drive ---------- */
   const saveLink = (cls, title, url) => S.put('notes', { id: U.uid(), classId: cls.id, title: title.slice(0, 160), body: '', kind: 'gdoc', url, updatedAt: Date.now() });
@@ -111,29 +112,155 @@
       } });
   }
 
-  function pick(cls) {
-    return withAccess(DRIVE, async () => {
-      await load('https://apis.google.com/js/api.js');
-      await new Promise((resolve, reject) => gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('offline')) }));
-      new google.picker.PickerBuilder()
-        .setAppId(config().projectNumber)
-        .setDeveloperKey(config().apiKey)
-        .setOAuthToken(token.value)
-        .addView(google.picker.ViewId.DOCS)
-        .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
-        .setCallback(U.guard(async (data) => {
-          if (data.action !== google.picker.Action.PICKED) return;
-          let added = 0;
-          for (const doc of data.docs) {
-            const url = U.safeUrl(doc.url);
-            if (url) { await saveLink(cls, doc.name || 'Drive file', url); added++; }
-          }
-          App.refresh();
-          U.toast(`${U.plural(added, 'file')} attached`);
-        }))
-        .build()
-        .setVisible(true);
+  async function loadPicker() {
+    await load('https://apis.google.com/js/api.js');
+    await new Promise((resolve, reject) => gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('offline')) }));
+  }
+
+  function showPicker(view, title, onPicked) {
+    new google.picker.PickerBuilder()
+      .setAppId(config().projectNumber)
+      .setDeveloperKey(config().apiKey)
+      .setOAuthToken(token.value)
+      .setTitle(title)
+      .addView(view)
+      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setCallback(U.guard(async (data) => {
+        if (data.action === google.picker.Action.PICKED) await onPicked(data.docs);
+      }))
+      .build()
+      .setVisible(true);
+  }
+
+  const pick = (cls) => withAccess(DRIVE, async () => {
+    await loadPicker();
+    showPicker(google.picker.ViewId.DOCS, 'Attach from Drive', async (docs) => {
+      let added = 0;
+      for (const doc of docs) {
+        const url = U.safeUrl(doc.url);
+        if (url) { await saveLink(cls, doc.name || 'Drive file', url); added++; }
+      }
+      App.refresh();
+      U.toast(`${U.plural(added, 'file')} attached`);
     });
+  });
+
+  /* ---------- Saving Drive lessons into the app ---------- */
+  const DRIVE_FILES = 'https://www.googleapis.com/drive/v3/files';
+  const NATIVE = 'application/vnd.google-apps.';
+  const MAX_FILE = 50 * 1024 * 1024;
+  const BATCH = 50;
+
+  function driveId(value) {
+    const safe = U.safeUrl(value);
+    if (!safe) return null;
+    const url = new URL(safe);
+    if (url.hostname !== 'drive.google.com' && url.hostname !== 'docs.google.com') return null;
+    if (url.pathname.startsWith('/forms/')) return null;
+    const found = url.searchParams.get('id') || (url.pathname.match(/\/d\/([\w-]+)/) || [])[1];
+    return found && /^[\w-]+$/.test(found) ? found : null;
+  }
+
+  const savable = (lessons) => (pickerEnabled() ? lessons.filter((l) => l.kind === 'link' && driveId(l.url)) : []);
+
+  const download = async (url) => (await request(url)).blob();
+  const exportPdf = (id) => download(`${DRIVE_FILES}/${encodeURIComponent(id)}/export?mimeType=application/pdf`);
+
+  /* Word and PowerPoint files can't be drawn in a browser, so Drive turns a temporary copy into a PDF. */
+  async function convertToPdf(id, kind) {
+    const copy = await api(`${DRIVE_FILES}/${encodeURIComponent(id)}/copy?fields=id&supportsAllDrives=true`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Study Desk temporary copy', mimeType: NATIVE + kind, parents: ['root'] }) });
+    try {
+      return await exportPdf(copy.id);
+    } finally {
+      /* Only ever deletes the copy made just above. */
+      await request(`${DRIVE_FILES}/${encodeURIComponent(copy.id)}`, { method: 'DELETE' }).catch((err) => console.warn(err));
+    }
+  }
+
+  const refuse = (reason) => Object.assign(new Error(reason), { reason });
+
+  async function fetchFile(id) {
+    const meta = await api(`${DRIVE_FILES}/${encodeURIComponent(id)}?fields=name,mimeType,size,capabilities/canDownload&supportsAllDrives=true`);
+    if (meta.capabilities && meta.capabilities.canDownload === false) throw refuse('downloading is turned off for this file');
+    const name = String(meta.name || 'Drive file').slice(0, 150);
+    const mime = String(meta.mimeType || '');
+    const asPdf = (blob) => ({ blob, fileName: `${name.replace(/\.(docx?|pptx?|od[tp])$/i, '')}.pdf` });
+    let result;
+    if (mime.startsWith(NATIVE)) {
+      if (!['document', 'presentation', 'spreadsheet'].includes(mime.slice(NATIVE.length))) throw refuse('this kind of Google file can only be opened in Drive');
+      result = asPdf(await exportPdf(id));
+    } else {
+      const fileName = U.fileType(name) ? name : U.extFor(mime) && `${name}.${U.extFor(mime)}`;
+      if (!fileName) throw refuse('this file type can only be opened in Drive');
+      if (Number(meta.size) > MAX_FILE) throw refuse('larger than 50 MB');
+      const ext = U.ext(fileName);
+      const target = ['doc', 'docx', 'odt'].includes(ext) ? 'document' : ['ppt', 'pptx', 'odp'].includes(ext) ? 'presentation' : '';
+      if (target) {
+        try { result = asPdf(await convertToPdf(id, target)); } catch (err) {
+          if (err.status === 401) throw err;
+          console.warn(err);
+        }
+      }
+      if (!result) result = { blob: await download(`${DRIVE_FILES}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`), fileName };
+    }
+    if (result.blob.size > MAX_FILE) throw refuse('larger than 50 MB');
+    return result;
+  }
+
+  async function storeFiles(docs, lessons) {
+    const progress = U.progress('Saving files');
+    const failed = [];
+    let saved = 0;
+    try {
+      for (const [i, doc] of docs.entries()) {
+        const matches = lessons.filter((l) => driveId(l.url) === doc.id);
+        if (!matches.length) continue;
+        const title = matches[0].title;
+        progress.update(i, docs.length, `File ${i + 1} of ${docs.length}: ${title}`);
+        try {
+          const file = await fetchFile(doc.id);
+          for (const match of matches) {
+            const current = S.get('lessons', match.id);
+            if (!current) continue;
+            await S.putFile(current.id, file.blob);
+            await S.put('lessons', { ...current, kind: 'file', fileName: file.fileName, size: file.blob.size });
+            saved++;
+          }
+        } catch (err) {
+          if (err.status === 401) throw err;
+          console.warn(err);
+          failed.push(`${title}: ${err.reason || (err.name === 'QuotaExceededError' ? 'this device is out of storage space' : 'Google didn\u2019t allow the download')}`);
+        }
+      }
+      progress.update(docs.length, docs.length, 'Done');
+    } finally {
+      progress.close();
+      await App.refresh();
+    }
+    if (!failed.length) { U.toast(`${U.plural(saved, 'file')} saved in the app`); return; }
+    U.modal({ title: `${U.plural(saved, 'file')} saved`, content: [h('p', {}, 'These still open from Drive:'), h('ul', {}, failed.map((f) => h('li', { class: 'break' }, f)))] });
+  }
+
+  /* Google only lets the app read a teacher's file after the student selects it in Google's own window. */
+  function saveFiles(lessons) {
+    const all = savable(lessons);
+    if (!all.length) return;
+    const ids = [...new Set(all.map((l) => driveId(l.url)))].slice(0, BATCH);
+    const rest = new Set(all.map((l) => driveId(l.url))).size - ids.length;
+    U.modal({ title: 'Show files in the app', submitLabel: 'Choose files',
+      content: [h('p', {}, 'Google will list the files. Tap each one you want, then tap Select. A copy is saved on this device, and the Drive link stays as a backup.'),
+        h('p', { class: 'muted' }, 'For Word and PowerPoint files, a temporary copy is made in your Drive to turn it into a PDF, then deleted.'),
+        rest > 0 && h('p', { class: 'muted' }, `The first ${ids.length} are listed now. Run this again for the other ${rest}.`)],
+      onSubmit: () => {
+        withAccess(DRIVE, async () => {
+          U.toast('Opening your files\u2026');
+          await loadPicker();
+          const view = new google.picker.DocsView().setFileIds(ids.join(','));
+          showPicker(view, 'Tap each file, then Select', (docs) => storeFiles(docs, all).catch((err) => U.toast(explain(err))));
+        });
+      } });
   }
 
   function noteButtons(cls) {
@@ -264,9 +391,13 @@
       progress.close();
       await App.refresh();
     }
-    U.modal({ title: 'Import finished', content: h('ul', {}, done.map((r) => h('li', {},
+    const imported = new Set(courses.map((c) => c.id));
+    const classIds = new Set(S.all('classes').filter((c) => imported.has(c.gc)).map((c) => c.id));
+    const links = savable(S.all('lessons').filter((l) => classIds.has(l.classId)));
+    const summary = U.modal({ title: 'Import finished', content: [h('ul', {}, done.map((r) => h('li', {},
       `${r.name}: ${U.plural(r.lessons, 'new lesson')}, ${U.plural(r.deadlines, 'new deadline')}`,
-      r.failed.length ? `. Couldn\u2019t read ${r.failed.join(', ')}.` : ''))) });
+      r.failed.length ? `. Couldn\u2019t read ${r.failed.join(', ')}.` : ''))),
+    links.length > 0 && h('button', { type: 'button', class: 'btn primary', onclick: () => { summary.close(); saveFiles(links); } }, 'Show Drive files in the app')] });
   }
 
   function chooseCourses() {
@@ -313,5 +444,5 @@
   /* Fetch Google's sign-in script early so the first tap can open the window. */
   const prepare = () => { if (enabled() && navigator.onLine) loadSignIn().catch(() => {}); };
 
-  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel };
+  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel, savable, saveFiles };
 })();

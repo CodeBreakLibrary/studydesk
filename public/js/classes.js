@@ -167,6 +167,11 @@
     view.append(h('div', { class: 'row tools' },
       h('label', { class: 'btn primary file' }, 'Upload files', input),
       h('button', { type: 'button', class: 'btn', onclick: () => linkDialog(cls) }, 'Add link')));
+    const links = App.google.savable(lessons);
+    if (links.length) {
+      view.append(h('div', { class: 'row tools' },
+        h('button', { type: 'button', class: 'btn', onclick: () => App.google.saveFiles(links) }, `Show Drive files in the app (${links.length})`)));
+    }
 
     if (!lessons.length) {
       view.append(h('div', { class: 'empty' }, h('p', {}, 'Upload the PDF, slides or documents your teacher posted. They stay on this device.')));
@@ -175,6 +180,7 @@
     view.append(h('ul', { class: 'list' }, lessons.sort((a, b) => b.addedAt - a.addedAt).map((l) => {
       const type = l.kind === 'link' ? { label: 'LINK' } : U.fileType(l.fileName) || { label: 'FILE' };
       const detail = [l.kind === 'file' ? U.fmtSize(l.size) : new URL(U.safeUrl(l.url) || 'https://unknown').hostname,
+        l.kind === 'file' && l.url && 'Drive backup',
         l.note && 'has your notes'].filter(Boolean).join(' · ');
       return h('li', {},
         h('a', { href: `#lesson-${l.id}` }, h('span', { class: 'badge' }, type.label),
@@ -314,16 +320,21 @@
 
     if (lesson.kind === 'link') {
       const url = U.safeUrl(lesson.url);
+      const canSave = App.google.savable([lesson]).length > 0;
       preview.replaceChildren(h('div', { class: 'empty' }, h('p', { class: 'break' }, url || 'This link is no longer valid.'),
-        url && U.external(url, { class: 'btn primary' }, 'Open link ↗')));
+        h('div', { class: 'row' },
+          canSave && h('button', { type: 'button', class: 'btn primary', onclick: () => App.google.saveFiles([lesson]) }, 'Show it in the app'),
+          url && U.external(url, { class: canSave ? 'btn' : 'btn primary' }, 'Open link ↗'))));
       return;
     }
+    const backup = U.safeUrl(lesson.url);
+    if (backup) actions.append(U.external(backup, { class: 'btn' }, 'Open in Drive ↗'));
 
     (async () => {
       const buffer = await S.getFile(id);
       if (token !== App.token) return;
       if (!buffer || !type) {
-        preview.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'The file is missing. Remove this lesson and upload it again.')));
+        preview.replaceChildren(h('div', { class: 'empty' }, h('p', {}, backup ? 'The saved copy is missing. Use Open in Drive.' : 'The file is missing. Remove this lesson and upload it again.')));
         return;
       }
       const file = new File([buffer], lesson.fileName, { type: type.mime });
