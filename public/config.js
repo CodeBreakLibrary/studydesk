@@ -6,8 +6,8 @@ window.STUDY_CONFIG = {
   // Google Drive and Classroom (see "Switch on Google" in README.md).
   // These three values are safe to publish. Never put a client secret here.
   google: {
-    clientId: '',
-    apiKey: '',
-    projectNumber: '',
+    clientId: '439207448354-h33l4d6hsate4pohgc706vgme34d27vb.apps.googleusercontent.com',
+    apiKey: 'AIzaSyAdeR6J9N_QEL2Yt1M8PuH2mhfOpBFa_eQ',
+    projectNumber: '439207448354',
   },
 };
