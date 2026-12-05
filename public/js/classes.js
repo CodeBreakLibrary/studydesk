@@ -104,12 +104,14 @@
       h('a', { class: 'back', href: '#classes' }, '← Classes'),
       h('div', { class: 'cell banner' }, cover(cls, 'h1'), moreButton(`Options for ${cls.name}`, () => classMenu(cls))),
       h('nav', { class: 'segment', 'aria-label': 'Class sections' },
+        cls.gc && tabLink('stream', 'stream', 'Stream'),
         tabLink('lessons', 'class', `Lessons ${lessons.length || ''}`),
         tabLink('notes', 'notes', `My notes ${notes.length || ''}`),
         tabLink('schedule', 'plan', 'Schedule')));
 
     if (tab === 'lessons') renderLessons(view, cls, lessons);
     else if (tab === 'notes') renderNotes(view, cls, notes);
+    else if (tab === 'stream' && cls.gc) App.google.renderStream(view, cls);
     else App.calendar.renderForClass(view, cls);
   }
 

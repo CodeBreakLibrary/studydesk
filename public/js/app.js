@@ -14,6 +14,7 @@
     class: (v, id) => App.classes.renderClass(v, id, 'lessons'),
     notes: (v, id) => App.classes.renderClass(v, id, 'notes'),
     plan: (v, id) => App.classes.renderClass(v, id, 'schedule'),
+    stream: (v, id) => App.classes.renderClass(v, id, 'stream'),
     lesson: (v, id) => App.classes.renderLesson(v, id),
     note: (v, id) => App.classes.renderNote(v, id),
     calendar: (v) => App.calendar.render(v),

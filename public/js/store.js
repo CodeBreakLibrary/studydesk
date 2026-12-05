@@ -94,6 +94,7 @@
         return true;
       }
       if (name === 'lessons') await eraseFile(id);
+      if (name === 'classes') await eraseFile(`stream${id}`);
       if (!old) return false;
       await erase(name, id);
       return true;
@@ -118,6 +119,7 @@
       for (const l of store.where('lessons', 'classId', id)) await store.removeLesson(l.id);
       for (const n of store.where('notes', 'classId', id)) await store.remove('notes', n.id);
       for (const e of store.where('events', 'classId', id)) await store.remove('events', e.id);
+      await eraseFile(`stream${id}`);
       await store.remove('classes', id);
     },
 

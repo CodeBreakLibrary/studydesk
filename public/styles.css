@@ -92,6 +92,13 @@ main > .tools { justify-content: flex-start; }
 progress { width: 100%; height: 14px; accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .btn, .more, .cell, .tool { transition: none; } .btn.busy::after { animation-duration: 2s; } }
 
+/* Classroom stream */
+.segment { overflow-x: auto; }
+.segment > * { white-space: nowrap; }
+@media (max-width: 430px) { nav.segment { align-self: stretch; } nav.segment > * { flex: 1 0 auto; justify-content: center; padding: 6px 7px; font-size: .82rem; } }
+.stream { display: flex; flex-direction: column; gap: 12px; }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Class cells */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .cell { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 6px 16px 16px 6px; overflow: hidden; min-width: 0; }

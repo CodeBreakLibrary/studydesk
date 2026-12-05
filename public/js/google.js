@@ -379,6 +379,8 @@
 
     step('saving to this device');
     const existing = S.where('classes', 'gc', course.id)[0];
+    const classId = existing ? existing.id : stableId('gc', course.id);
+    await saveStream(classId, course.id, results, failed);
     const cls = existing || { id: stableId('gc', course.id), createdAt: Date.now(), name: String(course.name || 'Class').slice(0, 80),
       teacher: '', section: String(course.section || '').slice(0, 80), color: App.COLORS[S.all('classes').length % App.COLORS.length], gc: course.id };
     /* Anything imported before and since removed by the student stays removed. */
@@ -414,6 +416,62 @@
 
     await S.put('classes', { ...S.get('classes', cls.id), gcSeen: [...seen] });
     return { lessons, deadlines, failed, name: cls.name };
+  }
+
+  /* ---------- Stream ---------- */
+  /* Teachers' posts are kept on this device only: they aren't synced to the account or put in backups. */
+  const POSTS = { announcements: 'Announcement', courseWork: 'Classwork', courseWorkMaterials: 'Material' };
+  const streamKey = (classId) => `stream${classId}`;
+
+  async function readStream(classId) {
+    const buffer = await S.getFile(streamKey(classId));
+    if (!buffer) return null;
+    try { return JSON.parse(new TextDecoder().decode(buffer)); } catch (err) { console.warn(err); return null; }
+  }
+
+  async function saveStream(classId, courseId, results, failed) {
+    if (failed.length === 3) return;
+    const old = await readStream(classId);
+    const unread = { materials: 'courseWorkMaterials', classwork: 'courseWork', announcements: 'announcements' };
+    const kept = old ? old.posts.filter((p) => failed.some((f) => unread[f] === p.type)) : [];
+    const fresh = Object.keys(POSTS).flatMap((type) => (results[type] || []).map((item) => {
+      const due = type === 'courseWork' && dueFields(item);
+      return { type, id: String(item.id), title: String(item.title || '').slice(0, 200), text: String(item.text || item.description || '').slice(0, 5000),
+        at: Date.parse(item.creationTime) || 0, url: U.safeUrl(item.alternateLink) || '',
+        due: due ? { date: due.date, time: due.allDay ? '' : due.end } : null,
+        links: attachments(item).map((a) => ({ url: a.url, title: String(a.title || 'Attachment').slice(0, 160), lesson: stableId('gm', `${courseId}|${item.id}|${a.url}`) })) };
+    }));
+    const posts = [...fresh, ...kept].sort((a, b) => b.at - a.at).slice(0, 200);
+    await S.putFile(streamKey(classId), new Blob([JSON.stringify({ at: Date.now(), posts })]));
+  }
+
+  const when = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  function postCard(post) {
+    const url = U.safeUrl(post.url);
+    return h('article', { class: 'panel post' },
+      h('small', { class: 'muted' }, [POSTS[post.type], post.at && when(post.at)].filter(Boolean).join(' \u00b7 ')),
+      post.title && h('h2', { class: 'break' }, post.title),
+      post.due && h('p', {}, h('strong', {}, `Due ${new Date(`${post.due.date}T${post.due.time || '00:00'}`).toLocaleString(undefined, post.due.time ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' })}`)),
+      post.text && h('p', { class: 'post-text' }, post.text),
+      h('div', { class: 'row' },
+        post.links.map((l) => (S.get('lessons', l.lesson) ? h('a', { class: 'btn break', href: `#lesson-${l.lesson}` }, l.title)
+          : U.safeUrl(l.url) && U.external(U.safeUrl(l.url), { class: 'btn break' }, `${l.title} \u2197`))),
+        url && U.external(url, { class: 'btn' }, 'Open in Classroom \u2197')));
+  }
+
+  function renderStream(view, cls) {
+    const box = h('div', { class: 'stream' }, h('p', { class: 'muted' }, 'Loading\u2026'));
+    const status = h('p', { class: 'muted' });
+    view.append(h('div', { class: 'row tools' },
+      enabled() && h('button', { type: 'button', class: 'btn primary', onclick: (e) => U.busy(e.currentTarget, () => updateClass(cls)) }, 'Refresh stream')), status, box);
+    const turn = App.token;
+    readStream(cls.id).catch((err) => { console.error(err); return null; }).then((data) => {
+      if (turn !== App.token) return;
+      if (!data) { box.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'The stream isn\u2019t on this device yet. Tap Refresh stream to get it from Classroom.'))); return; }
+      status.textContent = `Updated ${when(data.at)}. It doesn\u2019t update by itself.`;
+      box.replaceChildren(...(data.posts.length ? data.posts.map(postCard) : [h('div', { class: 'empty' }, h('p', {}, 'Nothing has been posted in this class.'))]));
+    });
   }
 
   let importing = false;
@@ -487,5 +545,5 @@
   /* Fetch Google's sign-in script early so the first tap can open the window. */
   const prepare = () => { if (enabled() && navigator.onLine) loadSignIn().catch(() => {}); };
 
-  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel, savable, saveFiles };
+  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel, savable, saveFiles, renderStream };
 })();
