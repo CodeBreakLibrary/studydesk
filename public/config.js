@@ -13,5 +13,10 @@ window.STUDY_CONFIG = {
   /* Sign-in and sync: paste the firebaseConfig values from the Firebase console, for example
      firebase: { apiKey: '...', authDomain: '...', projectId: '...', appId: '...' },
      These are safe to publish. Access is controlled by firestore.rules. Never add a service account key. */
-  firebase: null,
+  firebase: {
+    apiKey: 'AIzaSyBAUfxJUMFQzUcHQmh0GLmSygyn9iGCqN8',
+    authDomain: 'studydesk-6a0af.firebaseapp.com',
+    projectId: 'studydesk-6a0af',
+    appId: '1:914014718050:web:b1a27af5827159cd2f693b',
+  },
 };
