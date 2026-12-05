@@ -1,4 +1,4 @@
-# Study Desk (test version 0.5)
+# Study Desk (test version 0.6)
 
 A study app that runs in the phone's browser and can be added to the home screen.
 Everything a student adds is saved on their own device (guest mode).
@@ -35,7 +35,7 @@ In console.cloud.google.com (your Firebase project works):
 1. APIs & Services > Library: enable Google Drive API, Google Picker API and Google Classroom API.
 2. Google Auth Platform (OAuth consent screen): choose External, keep it in Testing,
    and add each tester's Google address as a test user.
-3. Add these scopes under Data Access: drive.file, classroom.courses.readonly,
+3. Add these scopes under Data Access: drive.file, drive.readonly (only for "Allow all"), classroom.courses.readonly,
    classroom.coursework.me.readonly, classroom.courseworkmaterials.readonly,
    classroom.announcements.readonly.
 4. Clients: create an OAuth client ID of type Web application.

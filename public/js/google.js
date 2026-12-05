@@ -6,6 +6,8 @@
   const AUTH = 'https://www.googleapis.com/auth/';
   /* drive.file only covers files this app creates or the student picks. */
   const DRIVE = [AUTH + 'drive.file'];
+  /* Only asked for when the student chooses "Allow all": it lets the app read every file in their Drive. */
+  const DRIVE_ALL = [AUTH + 'drive.file', AUTH + 'drive.readonly'];
   const CLASSROOM = ['classroom.courses.readonly', 'classroom.coursework.me.readonly',
     'classroom.courseworkmaterials.readonly', 'classroom.announcements.readonly'].map((s) => AUTH + s);
   const KINDS = {
@@ -171,12 +173,18 @@
     const copy = await api(`${DRIVE_FILES}/${encodeURIComponent(id)}/copy?fields=id&supportsAllDrives=true`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Study Desk temporary copy', mimeType: NATIVE + kind, parents: ['root'] }) });
-    try {
-      return await exportPdf(copy.id);
-    } finally {
-      /* Only ever deletes the copy made just above. */
-      await request(`${DRIVE_FILES}/${encodeURIComponent(copy.id)}`, { method: 'DELETE' }).catch((err) => console.warn(err));
-    }
+    try { return await exportPdf(copy.id); } finally { await discard(copy.id); }
+  }
+  /* Only ever given the id of a temporary file this app has just made. */
+  const discard = (id) => request(`${DRIVE_FILES}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((err) => console.warn(err));
+
+  /* If Drive won't copy a teacher's file, upload the downloaded bytes as the temporary file instead. */
+  async function uploadToPdf(blob, kind) {
+    const start = await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type || 'application/octet-stream' },
+      body: JSON.stringify({ name: 'Study Desk temporary copy', mimeType: NATIVE + kind }) });
+    const copy = await api(start.headers.get('Location'), { method: 'PUT', body: blob });
+    try { return await exportPdf(copy.id); } finally { await discard(copy.id); }
   }
 
   const refuse = (reason) => Object.assign(new Error(reason), { reason });
@@ -203,7 +211,16 @@
           console.warn(err);
         }
       }
-      if (!result) result = { blob: await download(`${DRIVE_FILES}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`), fileName };
+      if (!result) {
+        const original = await download(`${DRIVE_FILES}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+        if (target) {
+          try { result = asPdf(await uploadToPdf(original, target)); } catch (err) {
+            if (err.status === 401) throw err;
+            console.warn(err);
+          }
+        }
+        if (!result) result = { blob: original, fileName };
+      }
     }
     if (result.blob.size > MAX_FILE) throw refuse('larger than 50 MB');
     return result;
@@ -243,24 +260,50 @@
     U.modal({ title: `${U.plural(saved, 'file')} saved`, content: [h('p', {}, 'These still open from Drive:'), h('ul', {}, failed.map((f) => h('li', { class: 'break' }, f)))] });
   }
 
-  /* Google only lets the app read a teacher's file after the student selects it in Google's own window. */
   function saveFiles(lessons) {
     const all = savable(lessons);
     if (!all.length) return;
-    const ids = [...new Set(all.map((l) => driveId(l.url)))].slice(0, BATCH);
-    const rest = new Set(all.map((l) => driveId(l.url))).size - ids.length;
-    U.modal({ title: 'Show files in the app', submitLabel: 'Choose files',
-      content: [h('p', {}, 'Google will list the files. Tap each one you want, then tap Select. A copy is saved on this device, and the Drive link stays as a backup.'),
-        h('p', { class: 'muted' }, 'For Word and PowerPoint files, a temporary copy is made in your Drive to turn it into a PDF, then deleted.'),
-        rest > 0 && h('p', { class: 'muted' }, `The first ${ids.length} are listed now. Run this again for the other ${rest}.`)],
+    const fast = h('button', { type: 'button', class: 'btn primary', onclick: () => { choice.close(); allowAll(all); } }, 'Allow all (faster)');
+    const manual = h('button', { type: 'button', class: 'btn', onclick: () => { choice.close(); pickMyself(all); } }, 'Pick files myself (more private)');
+    const choice = U.modal({ title: 'Show files in the app', content: [
+      h('p', {}, 'Copies are saved on this device, and the Drive links stay as a backup.'),
+      fast, h('p', { class: 'muted' }, 'Every file starts ticked. Google will ask to let Study Desk see and download all your Drive files, including ones unrelated to class. The app only downloads what you leave ticked.'),
+      manual, h('p', { class: 'muted' }, `You tap each file in Google\u2019s window, up to ${BATCH} at a time. The app can only read the ones you choose.`),
+      h('p', { class: 'muted' }, 'For Word and PowerPoint files, a temporary copy is made in your Drive to turn it into a PDF, then deleted.')] });
+  }
+
+  /* Must be called straight from a tap so Google's window can open. */
+  const allowAll = (lessons) => withAccess(DRIVE_ALL, async () => {
+    if (!hasToken(DRIVE_ALL)) { token = null; U.toast('Drive access wasn\u2019t fully allowed. Try again, or pick files yourself.'); return; }
+    checklist(lessons);
+  });
+
+  function checklist(lessons) {
+    const files = [...new Map(lessons.map((l) => [driveId(l.url), l]))];
+    const boxes = files.map(([id]) => h('input', { type: 'checkbox', checked: true, value: id }));
+    const toggle = (on) => h('button', { type: 'button', class: 'btn', onclick: () => { for (const box of boxes) box.checked = on; } }, on ? 'Tick all' : 'Untick all');
+    U.modal({ title: 'Choose files to save', submitLabel: 'Save files',
+      content: [h('div', { class: 'row' }, toggle(true), toggle(false)),
+        files.map(([, l], i) => h('label', { class: 'check' }, boxes[i], h('span', { class: 'break' }, [l.title, (S.get('classes', l.classId) || {}).name].filter(Boolean).join(' \u00b7 '))))],
       onSubmit: () => {
-        withAccess(DRIVE, async () => {
-          U.toast('Opening your files\u2026');
-          await loadPicker();
-          const view = new google.picker.DocsView().setFileIds(ids.join(','));
-          showPicker(view, 'Tap each file, then Select', (docs) => storeFiles(docs, all).catch((err) => U.toast(explain(err))));
-        });
+        const docs = boxes.filter((box) => box.checked).map((box) => ({ id: box.value }));
+        if (!docs.length) return 'Tick at least one file.';
+        const run = () => storeFiles(docs, lessons).catch((err) => U.toast(explain(err)));
+        if (hasToken(DRIVE_ALL)) run(); else withAccess(DRIVE_ALL, run);
+        return undefined;
       } });
+  }
+
+  /* Without the broad permission, the app can only read a teacher's file after the student selects it in Google's own window. */
+  function pickMyself(all) {
+    const ids = [...new Set(all.map((l) => driveId(l.url)))];
+    withAccess(DRIVE, async () => {
+      U.toast('Opening your files\u2026');
+      await loadPicker();
+      const view = new google.picker.DocsView().setFileIds(ids.slice(0, BATCH).join(','));
+      showPicker(view, ids.length > BATCH ? `Tap each file, then Select (first ${BATCH} of ${ids.length})` : 'Tap each file, then Select',
+        (docs) => storeFiles(docs, all).catch((err) => U.toast(explain(err))));
+    });
   }
 
   function noteButtons(cls) {
