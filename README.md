@@ -1,4 +1,4 @@
-# Study Desk (test version 0.7)
+# Study Desk (test version 0.8)
 
 A study app that runs in the phone's browser and can be added to the home screen.
 Everything a student adds is saved on their own device (guest mode).

@@ -99,6 +99,26 @@ progress { width: 100%; height: 14px; accent-color: var(--accent); }
 .stream { display: flex; flex-direction: column; gap: 12px; }
 .post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Music */
+.music-open { margin-left: auto; min-height: 36px; padding-block: 4px; }
+.music-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.own-music { display: inline-flex; gap: 4px; }
+.add-music { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+summary { cursor: pointer; min-height: 36px; font-weight: 600; }
+.player { position: fixed; z-index: 6; left: 8px; right: 8px; bottom: calc(var(--nav) + 8px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgb(0 0 0 / .22); }
+.player-bar { display: flex; align-items: center; gap: 6px; }
+.player-bar strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.player-bar .btn { min-height: 34px; padding: 3px 10px; }
+.player iframe { width: 100%; height: 152px; border: 0; border-radius: 12px; }
+/* Hidden by height rather than removed, so the music keeps playing. */
+.player-min .player iframe { height: 0; opacity: 0; }
+.player-min .player { gap: 0; }
+.has-player main { padding-bottom: calc(var(--nav) + 240px); }
+.player-min main { padding-bottom: calc(var(--nav) + 90px); }
+.has-player #toast { bottom: calc(var(--nav) + 224px + env(safe-area-inset-bottom, 0px)); }
+.player-min #toast { bottom: calc(var(--nav) + 76px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 640px) { .player { left: auto; right: 16px; width: 380px; } }
+
 /* Class cells */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .cell { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 6px 16px 16px 6px; overflow: hidden; min-width: 0; }
