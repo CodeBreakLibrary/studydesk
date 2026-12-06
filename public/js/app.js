@@ -17,6 +17,7 @@
     stream: (v, id) => App.classes.renderClass(v, id, 'stream'),
     lesson: (v, id) => App.classes.renderLesson(v, id),
     note: (v, id) => App.classes.renderNote(v, id),
+    todo: (v) => App.calendar.renderTodo(v),
     calendar: (v) => App.calendar.render(v),
     tools: (v) => App.more.renderTools(v),
     more: (v) => App.more.renderMore(v),
@@ -38,7 +39,7 @@
       view.replaceChildren();
       view.dataset.screen = name;
       route(view, id);
-      const section = ['calendar', 'tools', 'more'].includes(name) ? name : 'classes';
+      const section = ['todo', 'calendar', 'tools', 'more'].includes(name) ? name : 'classes';
       for (const a of document.querySelectorAll('[data-nav]')) {
         if (a.dataset.nav === section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }

@@ -406,10 +406,10 @@
       if (!due) continue;
       const id = stableId('gw', `${course.id}|${work.id}`);
       const old = S.get('events', id);
-      if (old) { await S.put('events', { ...old, ...due }); continue; }
+      if (old) { await S.put('events', { ...old, task: true, ...(old.edited ? {} : due) }); continue; }
       if (seen.has(id)) continue;
       await S.put('events', { id, classId: cls.id, typeId: 'due', title: String(work.title || 'Classwork').slice(0, 120), repeat: 'none', days: [], until: '', skip: [],
-        location: '', notes: U.safeUrl(work.alternateLink) || '', ...due });
+        location: '', notes: U.safeUrl(work.alternateLink) || '', task: true, done: false, edited: false, ...due });
       seen.add(id);
       deadlines++;
     }

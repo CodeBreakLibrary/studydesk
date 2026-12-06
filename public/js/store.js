@@ -205,7 +205,7 @@
         end: U.isTime(r.end) ? r.end : '09:00', repeat: ['daily', 'weekly', 'monthly'].includes(r.repeat) ? r.repeat : 'none',
         days: Array.isArray(r.days) ? r.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [],
         until: U.isDate(r.until) ? r.until : '', skip: Array.isArray(r.skip) ? r.skip.filter(U.isDate) : [],
-        location: text(r.location, 120), notes: text(r.notes, 4000) })),
+        location: text(r.location, 120), notes: text(r.notes, 4000), task: !!r.task, done: !!r.done, edited: !!r.edited })),
       meta: [],
       files: [],
     };
@@ -253,7 +253,7 @@
     await event('Math class', 'class', math, today, { repeat: 'weekly', days: [1, 3, 5], location: 'Room 204' });
     await event('Biology class', 'class', bio, today, { repeat: 'weekly', days: [2, 4], start: '10:00', end: '11:30' });
     await event('Functions quiz', 'exam', math, U.addDays(today, 5), { start: '13:00', end: '14:00' });
-    await event('Essay draft due', 'due', eng, U.addDays(today, 2), { allDay: true });
+    await event('Essay draft due', 'due', eng, U.addDays(today, 2), { allDay: true, task: true });
     await store.saveSettings({ seeded: true });
   };
 

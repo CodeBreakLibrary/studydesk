@@ -1,5 +1,5 @@
 /* Offline support. Online devices always get the newest files; the saved copy is used without a connection. */
-const CACHE = 'study-desk-v8';
+const CACHE = 'study-desk-v9';
 const SHELL = [
   './', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
   'js/util.js', 'js/store.js', 'js/ai.js', 'js/google.js', 'js/sync.js', 'js/classes.js', 'js/calendar.js', 'js/more.js', 'js/music.js', 'js/app.js',

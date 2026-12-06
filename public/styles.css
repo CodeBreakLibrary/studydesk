@@ -53,7 +53,7 @@ a { color: inherit; }
 main { display: flex; flex-direction: column; gap: 14px; padding-block: 10px calc(var(--nav) + 32px); min-width: 0; }
 main > * { min-width: 0; }
 
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .tabs a { height: var(--nav); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: .75rem; font-weight: 600; text-decoration: none; color: var(--muted); }
 .tabs a[aria-current] { color: var(--accent); }
 .tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -118,6 +118,17 @@ summary { cursor: pointer; min-height: 36px; font-weight: 600; }
 .has-player #toast { bottom: calc(var(--nav) + 224px + env(safe-area-inset-bottom, 0px)); }
 .player-min #toast { bottom: calc(var(--nav) + 76px + env(safe-area-inset-bottom, 0px)); }
 @media (min-width: 640px) { .player { left: auto; right: 16px; width: 380px; } }
+
+/* To-do */
+.todo { display: flex; align-items: center; padding-left: 2px; }
+.tick { flex: none; position: relative; isolation: isolate; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--on-accent); font: 700 1rem var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.tick::before { content: ''; position: absolute; inset: 9px; z-index: -1; border-radius: 50%; border: 2px solid var(--muted); }
+.tick[aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); }
+.tick:active { transform: scale(.9); }
+.done strong, .chip.done, .slot.done strong { text-decoration: line-through; }
+.event.done, .todo.done, .chip.done, .slot.done { opacity: .6; }
+.when.late { color: var(--danger); font-weight: 600; }
+.older { display: flex; flex-direction: column; gap: 10px; }
 
 /* Class cells */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }

@@ -11,6 +11,9 @@
   let selected = U.today();
   const hidden = new Set();
 
+  /* A task is a deadline that can be ticked off: imported classwork or one the student added. */
+  const isTask = (e) => !!e.task || String(e.id).startsWith('gw');
+
   function occursOn(ev, date) {
     if (date < ev.date) return false;
     if (ev.repeat === 'none') return date === ev.date;
@@ -40,12 +43,12 @@
       .find((o) => o.date > today || o.event.allDay || o.event.end > clock);
   }
 
-  const timeText = (e) => (e.allDay ? 'All day' : `${U.fmtTime(e.start)} – ${U.fmtTime(e.end)}`);
+  const timeText = (e) => (isTask(e) ? (e.allDay ? 'Due' : `Due ${U.fmtTime(e.end)}`) : e.allDay ? 'All day' : `${U.fmtTime(e.start)} – ${U.fmtTime(e.end)}`);
 
   function eventRow({ event, date }, showClass = true) {
     const type = S.typeOf(event.typeId);
     const cls = S.get('classes', event.classId);
-    return h('li', {}, h('button', { type: 'button', class: 'event', vars: { '--c': type.color }, onclick: () => eventDialog({ event, date }) },
+    return h('li', {}, h('button', { type: 'button', class: 'event' + (event.done ? ' done' : ''), vars: { '--c': type.color }, onclick: () => eventDialog({ event, date }) },
       h('span', { class: 'dot' }),
       h('span', { class: 'main' }, h('strong', {}, event.title),
         h('small', {}, [timeText(event), type.name, showClass && cls && cls.name, event.location].filter(Boolean).join(' · '))),
@@ -61,13 +64,14 @@
   }
 
   /* ---------- Event dialog ---------- */
-  function eventDialog({ event, date, classId, start } = {}) {
+  function eventDialog({ event, date, classId, start, task } = {}) {
+    const asTask = !!task || (!!event && isTask(event));
     const startTime = start || (event ? event.start : '08:00');
-    const endTime = event ? event.end : `${String(Math.min(Number(startTime.slice(0, 2)) + 1, 23)).padStart(2, '0')}:${startTime.startsWith('23') ? '59' : startTime.slice(3)}`;
-    const e = event || { title: '', typeId: S.types()[0].id, classId: classId || '', date: date || U.today(), allDay: false,
+    const endTime = event ? event.end : asTask ? '17:00' : `${String(Math.min(Number(startTime.slice(0, 2)) + 1, 23)).padStart(2, '0')}:${startTime.startsWith('23') ? '59' : startTime.slice(3)}`;
+    const e = event || { title: '', typeId: asTask ? 'due' : S.types()[0].id, classId: classId || '', date: date || U.today(), allDay: asTask,
       repeat: 'none', days: [], until: '', skip: [], location: '', notes: '' };
 
-    const title = h('input', { id: 'ev-title', type: 'text', maxlength: 120, value: e.title, placeholder: 'e.g. Midterm exam' });
+    const title = h('input', { id: 'ev-title', type: 'text', maxlength: 120, value: e.title, placeholder: asTask ? 'e.g. Read chapter 4' : 'e.g. Midterm exam' });
     const type = h('select', { id: 'ev-type', value: S.typeOf(e.typeId).id }, S.types().map((t) => h('option', { value: t.id }, t.name)));
     const cls = h('select', { id: 'ev-class', value: S.get('classes', e.classId) ? e.classId : '' }, h('option', { value: '' }, 'No class'),
       S.all('classes').map((c) => h('option', { value: c.id }, c.name)));
@@ -83,7 +87,8 @@
     const location_ = h('input', { id: 'ev-location', type: 'text', maxlength: 120, value: e.location });
     const notes = h('textarea', { id: 'ev-notes', rows: 3, maxlength: 4000, value: e.notes });
 
-    const times = h('div', { class: 'pair' }, U.field('Starts', from), U.field('Ends', to));
+    const done = h('input', { id: 'ev-done', type: 'checkbox', checked: !!e.done });
+    const times = asTask ? h('div', {}, U.field('Due time', to)) : h('div', { class: 'pair' }, U.field('Starts', from), U.field('Ends', to));
     const untilField = U.field('Repeat until', until, 'Leave empty to keep repeating.');
     const sync = () => {
       times.hidden = allDay.checked;
@@ -102,6 +107,12 @@
     sync();
 
     let modal;
+    const imported = !!event && String(event.id).startsWith('gw');
+    const reset = imported && event.edited && h('button', { type: 'button', class: 'btn', onclick: U.guard(async () => {
+      modal.close();
+      await S.put('events', { ...event, edited: false });
+      U.toast('The next update from Classroom will restore its due date.');
+    }) }, 'Use Classroom’s date');
     const remove = event && h('button', { type: 'button', class: 'btn danger', onclick: () => {
       modal.close();
       const all = U.guard(async () => { await S.remove('events', event.id); App.refresh(); });
@@ -117,33 +128,41 @@
     } }, 'Delete');
 
     modal = U.modal({
-      title: event ? 'Edit event' : 'Add event',
-      submitLabel: event ? 'Save' : 'Add event',
-      extra: remove,
+      title: `${event ? 'Edit' : 'Add'} ${asTask ? 'task' : 'event'}`,
+      submitLabel: event ? 'Save' : asTask ? 'Add task' : 'Add event',
+      extra: (remove || reset) && h('span', { class: 'row' }, remove, reset),
       content: [
         event && event.repeat !== 'none' && h('p', { class: 'muted' }, 'Changes apply to every repeat.'),
         U.field('Title', title),
-        h('div', { class: 'pair' }, U.field('Type', type), U.field('Class', cls)),
-        U.field('Date', day),
-        h('label', { class: 'check' }, allDay, 'All day'),
+        asTask ? U.field('Class', cls) : h('div', { class: 'pair' }, U.field('Type', type), U.field('Class', cls)),
+        U.field(asTask ? 'Due date' : 'Date', day),
+        h('label', { class: 'check' }, allDay, asTask ? 'No set time' : 'All day'),
         times,
-        U.field('Repeat', repeat), days, untilField,
-        U.field('Location', location_),
+        !asTask && U.field('Repeat', repeat), !asTask && days, !asTask && untilField,
+        !asTask && U.field('Location', location_),
         U.field('Details', notes),
+        asTask && h('label', { class: 'check' }, done, 'Done'),
+        imported && event.edited && h('p', { class: 'muted' }, 'You changed this date. Updates from Classroom won’t overwrite it.'),
       ],
       onSubmit: async (form) => {
         if (!title.value.trim()) return 'Enter a title.';
         if (!U.isDate(day.value)) return 'Choose a date.';
         if (!allDay.checked && (!U.isTime(from.value) || !U.isTime(to.value))) return 'Set a start and end time.';
-        if (!allDay.checked && to.value <= from.value) return 'The end time must be after the start time.';
-        if (repeat.value !== 'none' && until.value && until.value < day.value) return 'Repeat until must be on or after the date.';
+        if (!asTask && !allDay.checked && to.value <= from.value) return 'The end time must be after the start time.';
+        if (!asTask && repeat.value !== 'none' && until.value && until.value < day.value) return 'Repeat until must be on or after the date.';
         const chosen = new FormData(form).getAll('wd').map(Number);
-        if (repeat.value === 'weekly' && !chosen.length) return 'Choose at least one day.';
+        if (!asTask && repeat.value === 'weekly' && !chosen.length) return 'Choose at least one day.';
+        /* A task's time is its due time, shown as the half hour before it. */
+        const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        const dueEnd = Math.max(30, U.isTime(to.value) ? minutes(to.value) : 17 * 60);
+        const [first, last] = asTask ? [clock(dueEnd - 30), clock(dueEnd)] : [U.isTime(from.value) ? from.value : '08:00', U.isTime(to.value) ? to.value : '09:00'];
+        const moved = !!event && (day.value !== event.date || allDay.checked !== event.allDay || (!allDay.checked && (first !== event.start || last !== event.end)));
         await S.put('events', {
-          id: event ? event.id : U.uid(), title: title.value.trim(), typeId: type.value, classId: cls.value, date: day.value,
-          allDay: allDay.checked, start: U.isTime(from.value) ? from.value : '08:00', end: U.isTime(to.value) ? to.value : '09:00',
-          repeat: repeat.value, days: repeat.value === 'weekly' ? chosen : [], until: repeat.value === 'none' ? '' : until.value,
-          skip: event ? event.skip : [], location: location_.value.trim(), notes: notes.value,
+          id: event ? event.id : U.uid(), title: title.value.trim(), typeId: asTask ? (event ? event.typeId : 'due') : type.value, classId: cls.value, date: day.value,
+          allDay: allDay.checked, start: first, end: last,
+          repeat: asTask ? 'none' : repeat.value, days: !asTask && repeat.value === 'weekly' ? chosen : [], until: asTask || repeat.value === 'none' ? '' : until.value,
+          skip: event ? event.skip : [], location: asTask ? '' : location_.value.trim(), notes: notes.value,
+          ...(asTask ? { task: true, done: done.checked } : {}), ...(imported ? { edited: !!event.edited || moved } : {}),
         });
         if (!event) { selected = day.value; cursor = day.value; }
         App.refresh();
@@ -201,7 +220,7 @@
         onclick: () => { selected = date; if (date.slice(0, 7) !== cursor.slice(0, 7)) cursor = date; App.refresh(); },
       },
       h('span', { class: 'num' }, Number(date.slice(8))),
-      list.slice(0, 3).map((o) => h('span', { class: 'chip', vars: { '--c': S.typeOf(o.event.typeId).color } }, o.event.title)),
+      list.slice(0, 3).map((o) => h('span', { class: 'chip' + (o.event.done ? ' done' : ''), vars: { '--c': S.typeOf(o.event.typeId).color } }, o.event.title)),
       list.length > 3 && h('span', { class: 'extra' }, `+${list.length - 3}`)));
     }
     const day = items.filter((o) => o.date === selected);
@@ -249,7 +268,7 @@
       h('small', {}, U.fmt(d, { weekday: 'short' })), h('strong', {}, Number(d.slice(8))))));
     const all = h('div', { class: 'week-row week-all' }, h('div', { class: 'axis' }, 'All day'), dates.map((d) => h('div', {},
       items.filter((o) => o.date === d && o.event.allDay).map((o) => {
-        const b = block(o, { class: 'chip', vars: { '--c': S.typeOf(o.event.typeId).color } });
+        const b = block(o, { class: 'chip' + (o.event.done ? ' done' : ''), vars: { '--c': S.typeOf(o.event.typeId).color } });
         b.textContent = o.event.title;
         return b;
       }))));
@@ -262,7 +281,7 @@
           eventDialog({ date: d, start: `${String(Math.max(first, hr)).padStart(2, '0')}:00` });
         } });
       for (const o of lanes(timed.filter((t) => t.date === d))) {
-        const b = block(o, { class: 'slot', vars: { '--c': S.typeOf(o.event.typeId).color } });
+        const b = block(o, { class: 'slot' + (o.event.done ? ' done' : ''), vars: { '--c': S.typeOf(o.event.typeId).color } });
         b.style.top = `${(o.s - first * 60) / 60 * HOUR}px`;
         b.style.height = `${Math.max(22, (o.e - o.s) / 60 * HOUR - 2)}px`;
         b.style.left = `${o.lane / o.count * 100}%`;
@@ -310,6 +329,60 @@
       ...(mode === 'month' ? monthView() : mode === 'week' ? weekView() : upcomingView()));
   }
 
+  /* ---------- To-do ---------- */
+  let todoMode = 'open';
+
+  function todoRow(e) {
+    const type = S.typeOf(e.typeId);
+    const cls = S.get('classes', e.classId);
+    const late = !e.done && e.date < U.today();
+    return h('li', { class: 'todo' + (e.done ? ' done' : '') },
+      h('button', { type: 'button', class: 'tick', role: 'checkbox', 'aria-checked': String(!!e.done), 'aria-label': e.title,
+        onclick: U.guard(async () => { await S.put('events', { ...e, done: !e.done }); App.refresh(); }) }, e.done ? '✓' : ''),
+      h('button', { type: 'button', class: 'event', vars: { '--c': type.color }, onclick: () => eventDialog({ event: e, date: e.date }) },
+        h('span', { class: 'main' }, h('strong', {}, e.title), h('small', {}, [timeText(e), cls && cls.name].filter(Boolean).join(' · '))),
+        h('small', { class: 'when' + (late ? ' late' : '') }, U.relative(e.date))));
+  }
+
+  function renderTodo(view) {
+    const today = U.today();
+    const tasks = S.all('events').filter(isTask);
+    const open = tasks.filter((t) => !t.done).sort((a, b) => a.date.localeCompare(b.date) || a.end.localeCompare(b.end) || a.title.localeCompare(b.title));
+    const finished = tasks.filter((t) => t.done).sort((a, b) => b.date.localeCompare(a.date));
+    const section = (title, list) => h('section', { class: 'day' }, h('h3', {}, title), h('ul', { class: 'list' }, list.map(todoRow)));
+
+    view.append(
+      h('div', { class: 'head' }, h('h1', {}, 'To-do'), h('button', { type: 'button', class: 'btn primary', onclick: () => eventDialog({ task: true, date: today }) }, 'Add task')),
+      h('div', { class: 'segment', role: 'group', 'aria-label': 'Show' },
+        [['open', `To do (${open.length})`], ['done', `Done (${finished.length})`]].map(([key, label]) =>
+          h('button', { type: 'button', 'aria-pressed': String(todoMode === key), onclick: () => { todoMode = key; App.refresh(); } }, label))));
+
+    if (todoMode === 'done') {
+      view.append(finished.length ? section('Done', finished.slice(0, 100)) : h('div', { class: 'empty' }, h('p', {}, 'Nothing ticked off yet.')));
+      return;
+    }
+    if (!open.length) {
+      view.append(h('div', { class: 'empty' }, h('p', {}, 'Nothing to do. Add a task, or import classwork from Google Classroom on the Classes screen.')));
+      return;
+    }
+    const cutoff = U.addDays(today, -30);
+    const older = open.filter((t) => t.date < cutoff);
+    const late = open.filter((t) => t.date >= cutoff && t.date < today);
+    const days = new Map();
+    for (const t of open.filter((x) => x.date >= today)) days.set(t.date, [...(days.get(t.date) || []), t]);
+    if (late.length) view.append(section('Overdue', late));
+    for (const [date, list] of days) view.append(section(date === today ? 'Today' : U.fmt(date, { weekday: 'long', month: 'long', day: 'numeric' }), list));
+    if (older.length) {
+      view.append(h('details', { class: 'older' }, h('summary', {}, `Older than 30 days (${older.length})`),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: U.guard(async () => {
+          if (!await U.confirm(`Mark ${U.plural(older.length, 'old task')} as done?`, 'They move to the Done list. You can untick them there.', 'Mark as done')) return;
+          for (const t of older) await S.put('events', { ...t, done: true });
+          App.refresh();
+        }) }, 'Mark all as done')),
+        h('ul', { class: 'list' }, older.map(todoRow))));
+    }
+  }
+
   function renderForClass(view, cls) {
     view.append(h('div', { class: 'row tools' }, h('button', { type: 'button', class: 'btn primary', onclick: () => eventDialog({ classId: cls.id }) }, 'Add event')));
     const items = between(U.today(), U.addDays(U.today(), 30), (e) => e.classId === cls.id);
@@ -317,5 +390,5 @@
     else view.append(h('div', { class: 'empty' }, h('p', {}, 'Nothing for this class in the next 30 days. Add class times, exams or deadlines.')));
   }
 
-  App.calendar = { render, renderForClass, nextFor, typesDialog };
+  App.calendar = { render, renderTodo, renderForClass, nextFor, typesDialog };
 })();
