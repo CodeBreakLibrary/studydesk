@@ -224,7 +224,7 @@
     };
     for (const m of rows(raw.meta)) {
       if (m.id === 'settings') data.meta.push({ id: 'settings', weekStart: m.weekStart === 0 ? 0 : 1,
-        calView: ['month', 'week', 'upcoming'].includes(m.calView) ? m.calView : 'month', seeded: !!m.seeded });
+        calView: ['month', 'week', 'upcoming'].includes(m.calView) ? m.calView : 'month', convert: m.convert !== false, seeded: !!m.seeded });
       if (m.id === 'types') {
         const list = keep(m.list, (t) => ({ id: t.id, name: text(t.name, 40) || 'Type', color: color(t.color) }));
         if (list.length) data.meta.push({ id: 'types', list });

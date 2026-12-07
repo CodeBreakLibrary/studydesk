@@ -27,7 +27,7 @@ window.App = window.App || {};
   const h = U.h;
 
   U.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  U.plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  U.plural = (n, word, many) => `${n} ${n === 1 ? word : many || `${word}s`}`;
 
   /* Dates are stored as 'YYYY-MM-DD' strings and calculated in UTC to avoid clock shifts. */
   const pad = (n) => String(n).padStart(2, '0');

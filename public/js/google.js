@@ -152,6 +152,7 @@
   const NATIVE = 'application/vnd.google-apps.';
   const MAX_FILE = 50 * 1024 * 1024;
   const BATCH = 50;
+  const TEMP = 'Study Desk temporary copy';
 
   function driveId(value) {
     const safe = U.safeUrl(value);
@@ -172,17 +173,52 @@
   async function convertToPdf(id, kind) {
     const copy = await api(`${DRIVE_FILES}/${encodeURIComponent(id)}/copy?fields=id&supportsAllDrives=true`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Study Desk temporary copy', mimeType: NATIVE + kind, parents: ['root'] }) });
+      body: JSON.stringify({ name: TEMP, mimeType: NATIVE + kind, parents: ['root'], appProperties: { studydesk: 'temp' } }) });
     try { return await exportPdf(copy.id); } finally { await discard(copy.id); }
   }
   /* Only ever given the id of a temporary file this app has just made. */
-  const discard = (id) => request(`${DRIVE_FILES}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((err) => console.warn(err));
+  const discard = async (id) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { await request(`${DRIVE_FILES}/${encodeURIComponent(id)}`, { method: 'DELETE' }); return true; } catch (err) {
+        if (err.status === 404) return true; // already gone
+        console.warn(err);
+      }
+    }
+    return false;
+  };
+
+  /* Finds temporary copies this app made and didn't manage to remove. Only files owned by the student are touched. */
+  async function findTemporary(everything) {
+    const tagged = "appProperties has { key='studydesk' and value='temp' }";
+    const q = `${everything ? `name = '${TEMP}'` : tagged} and 'me' in owners and trashed = false`;
+    const data = await api(`${DRIVE_FILES}?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=100`);
+    return (data.files || []).map((f) => f.id).filter((id) => /^[\w-]+$/.test(id));
+  }
+  async function sweepTemporary(everything) {
+    let gone = 0;
+    for (const id of await findTemporary(everything)) if (await discard(id)) gone++;
+    return gone;
+  }
+
+  function cleanUpDialog() {
+    withAccess(DRIVE, async () => {
+      const ids = await findTemporary(true);
+      if (!ids.length) { U.toast('No temporary copies found in your Drive.'); return; }
+      U.modal({ title: 'Remove temporary copies?', submitLabel: 'Remove', danger: true,
+        content: h('p', {}, `${U.plural(ids.length, 'file')} named \u201c${TEMP}\u201d ${ids.length === 1 ? 'is' : 'are'} in your Drive. Study Desk makes these to turn Word and PowerPoint files into PDFs. Removing them can\u2019t be undone.`),
+        onSubmit: async () => {
+          let gone = 0;
+          for (const id of ids) if (await discard(id)) gone++;
+          U.toast(`${U.plural(gone, 'copy', 'copies')} removed`);
+        } });
+    });
+  }
 
   /* If Drive won't copy a teacher's file, upload the downloaded bytes as the temporary file instead. */
   async function uploadToPdf(blob, kind) {
     const start = await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type || 'application/octet-stream' },
-      body: JSON.stringify({ name: 'Study Desk temporary copy', mimeType: NATIVE + kind }) });
+      body: JSON.stringify({ name: TEMP, mimeType: NATIVE + kind, appProperties: { studydesk: 'temp' } }) });
     const copy = await api(start.headers.get('Location'), { method: 'PUT', body: blob });
     try { return await exportPdf(copy.id); } finally { await discard(copy.id); }
   }
@@ -205,6 +241,7 @@
       if (Number(meta.size) > MAX_FILE) throw refuse('larger than 50 MB');
       const ext = U.ext(fileName);
       const target = ['doc', 'docx', 'odt'].includes(ext) ? 'document' : ['ppt', 'pptx', 'odp'].includes(ext) ? 'presentation' : '';
+      if (target && S.settings().convert === false) throw refuse('Word and PowerPoint files stay in Drive (PDF copies are turned off)');
       if (target) {
         try { result = asPdf(await convertToPdf(id, target)); } catch (err) {
           if (err.status === 401) throw err;
@@ -226,16 +263,26 @@
     return result;
   }
 
+  /* Saving runs behind a banner too, a few files at a time, so the app stays usable. */
+  let saving = false;
   async function storeFiles(docs, lessons) {
-    const progress = U.progress('Saving files');
+    if (saving) { U.toast('Files are already being saved.'); return; }
+    const todo = docs.filter((doc) => lessons.some((l) => driveId(l.url) === doc.id));
+    if (!todo.length) return;
+    saving = true;
+    const banner = importBanner('Saving files in the app');
     const failed = [];
+    const left = [];
+    const queue = [...todo];
     let saved = 0;
-    try {
-      for (const [i, doc] of docs.entries()) {
+    let finished = 0;
+    let expired = false;
+    const worker = async () => {
+      while (queue.length && !expired) {
+        const doc = queue.shift();
         const matches = lessons.filter((l) => driveId(l.url) === doc.id);
-        if (!matches.length) continue;
         const title = matches[0].title;
-        progress.update(i, docs.length, `File ${i + 1} of ${docs.length}: ${title}`);
+        banner.update(finished, todo.length, `${finished} of ${todo.length} files saved. Getting ${title}`);
         try {
           const file = await fetchFile(doc.id);
           for (const match of matches) {
@@ -246,18 +293,37 @@
             saved++;
           }
         } catch (err) {
-          if (err.status === 401) throw err;
-          console.warn(err);
-          failed.push(`${title}: ${err.reason || (err.name === 'QuotaExceededError' ? 'this device is out of storage space' : 'Google didn\u2019t allow the download')}`);
+          if (err.status === 401) { expired = true; token = null; left.push(doc.id); } else {
+            console.warn(err);
+            failed.push(`${title}: ${err.reason || (err.name === 'QuotaExceededError' ? 'this device is out of storage space' : 'Google didn\u2019t allow the download')}`);
+          }
         }
+        finished++;
+        banner.update(finished, todo.length, `${finished} of ${todo.length} files saved`);
+        await refreshQuietly();
       }
-      progress.update(docs.length, docs.length, 'Done');
+    };
+    try {
+      await Promise.all([worker(), worker(), worker()]);
+      left.push(...queue.map((d) => d.id));
     } finally {
-      progress.close();
-      await App.refresh();
+      saving = false;
     }
-    if (!failed.length) { U.toast(`${U.plural(saved, 'file')} saved in the app`); return; }
-    U.modal({ title: `${U.plural(saved, 'file')} saved`, content: [h('p', {}, 'These still open from Drive:'), h('ul', {}, failed.map((f) => h('li', { class: 'break' }, f)))] });
+    /* Anything a failed conversion left behind is removed. */
+    let stray = 0;
+    if (!expired) stray = await sweepTemporary(false).catch(() => 0);
+    await refreshQuietly();
+    if (stray) console.warn(`Removed ${stray} leftover temporary copies`);
+
+    const details = () => U.modal({ title: 'Files that stay in Drive', content: [h('p', {}, 'These still open from Drive:'), h('ul', {}, failed.map((f) => h('li', { class: 'break' }, f)))] });
+    const buttons = [failed.length > 0 && h('button', { type: 'button', class: 'btn', onclick: details }, 'See which')];
+    if (expired) {
+      const again = lessons.filter((l) => left.includes(driveId(l.url)));
+      banner.finish('Google sign-in ran out', `${U.plural(saved, 'file')} saved. Sign in again to save the other ${left.length}.`,
+        [h('button', { type: 'button', class: 'btn primary', onclick: () => saveFiles(again) }, 'Try again')]);
+      return;
+    }
+    banner.finish('Files saved', `${U.plural(saved, 'file')} saved in the app.${failed.length ? ` ${failed.length} still open from Drive.` : ''}`, buttons);
   }
 
   function saveFiles(lessons) {
@@ -269,7 +335,9 @@
       h('p', {}, 'Copies are saved on this device, and the Drive links stay as a backup.'),
       fast, h('p', { class: 'muted' }, 'Every file starts ticked. Google will ask to let Study Desk see and download all your Drive files, including ones unrelated to class. The app only downloads what you leave ticked.'),
       manual, h('p', { class: 'muted' }, `You tap each file in Google\u2019s window, up to ${BATCH} at a time. The app can only read the ones you choose.`),
-      h('p', { class: 'muted' }, 'For Word and PowerPoint files, a temporary copy is made in your Drive to turn it into a PDF, then deleted.')] });
+      h('label', { class: 'check' }, h('input', { id: 'convert', type: 'checkbox', checked: S.settings().convert !== false, onchange: (e) => { S.saveSettings({ convert: e.target.checked }); } }),
+        h('span', {}, 'Also save Word and PowerPoint files',
+          h('small', { class: 'muted block' }, 'Drive makes a temporary copy for a few seconds to turn each into a PDF, then deletes it. Turn this off and those files stay as Drive links.')))] });
   }
 
   /* Must be called straight from a tap so Google's window can open. */
@@ -498,9 +566,9 @@
   const countClasses = (n) => `${n} ${n === 1 ? 'class' : 'classes'}`;
 
   /* The import runs behind a small banner, so the student can keep using the app. */
-  function importBanner() {
-    const bar = h('progress', { max: 1, value: 0, 'aria-label': 'Importing from Classroom' });
-    const title = h('strong', {}, 'Importing from Classroom');
+  function importBanner(heading = 'Importing from Classroom') {
+    const bar = h('progress', { max: 1, value: 0, 'aria-label': heading });
+    const title = h('strong', {}, heading);
     const detail = h('p', { class: 'muted break', role: 'status' }, 'Starting\u2026');
     const actions = h('div', { class: 'row' });
     const box = h('div', { class: 'notice import' }, title, bar, detail, actions);
@@ -629,6 +697,7 @@
     return h('section', { class: 'panel' }, h('h2', {}, 'Google'),
       h('p', {}, 'Create Docs, Sheets and Slides from a class’s My notes tab, or import your Classroom classes. Your device talks to Google directly.'),
       h('div', { class: 'row' }, classroomButton(),
+        h('button', { type: 'button', class: 'btn', onclick: cleanUpDialog }, 'Remove temporary copies'),
         h('button', { type: 'button', class: 'btn', onclick: () => {
           if (!token) { U.toast('Not connected right now.'); return; }
           google.accounts.oauth2.revoke(token.value, () => U.toast('Google disconnected'));

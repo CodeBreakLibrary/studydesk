@@ -102,7 +102,7 @@
         h('p', {}, 'Android: open this page in Chrome, tap the menu, then Add to Home screen or Install app.')),
       U.safeUrl(config.feedbackUrl) && h('section', { class: 'panel' }, h('h2', {}, 'Feedback'),
         h('p', {}, 'Tell us what worked and what didn’t.'), h('div', { class: 'row' }, U.external(U.safeUrl(config.feedbackUrl), { class: 'btn primary' }, 'Send feedback ↗'))),
-      h('p', { class: 'muted' }, 'Test version 0.11. Reminders aren’t included yet.')].filter(Boolean));
+      h('p', { class: 'muted' }, 'Test version 0.12. Reminders aren’t included yet.')].filter(Boolean));
   }
 
   App.more = { renderTools, renderMore };
