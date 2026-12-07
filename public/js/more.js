@@ -69,7 +69,8 @@
       onchange: U.guard(async (e) => { await S.saveSettings({ weekStart: Number(e.target.value) }); U.toast('Saved'); }) },
     h('option', { value: '1' }, 'Monday'), h('option', { value: '0' }, 'Sunday'));
 
-    view.append(
+    /* Left-out sections are null or false, which append() would print as words. */
+    view.append(...[
       h('div', { class: 'head' }, h('h1', {}, 'More')),
       h('section', { class: 'panel' }, h('h2', {}, 'Your data'),
         h('p', {}, App.sync.linked() ? 'Classes, calendar and notes are kept on this device and synced to your account. Uploaded files are only on this device, so export a backup now and then.'
@@ -90,6 +91,7 @@
             await S.replaceAll({ meta: [{ ...S.settings(), seeded: true }] });
             location.hash = '#classes';
           }), 'danger'))),
+      App.look.panel(),
       App.sync.panel(),
       App.google.panel(),
       h('section', { class: 'panel' }, h('h2', {}, 'Calendar'),
@@ -100,7 +102,7 @@
         h('p', {}, 'Android: open this page in Chrome, tap the menu, then Add to Home screen or Install app.')),
       U.safeUrl(config.feedbackUrl) && h('section', { class: 'panel' }, h('h2', {}, 'Feedback'),
         h('p', {}, 'Tell us what worked and what didn’t.'), h('div', { class: 'row' }, U.external(U.safeUrl(config.feedbackUrl), { class: 'btn primary' }, 'Send feedback ↗'))),
-      h('p', { class: 'muted' }, 'Test version 0.10. Reminders aren’t included yet.'));
+      h('p', { class: 'muted' }, 'Test version 0.11. Reminders aren’t included yet.')].filter(Boolean));
   }
 
   App.more = { renderTools, renderMore };

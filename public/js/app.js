@@ -44,6 +44,7 @@
         if (a.dataset.nav === section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }
       App.sync.paint();
+      App.look.apply();
       window.scrollTo(0, navigated ? 0 : scroll);
     }).catch((err) => { console.error(err); U.toast('Something went wrong. Reload the page.'); });
     return queue;
@@ -73,6 +74,7 @@
 
     const config = window.STUDY_CONFIG || {};
     await S.init();
+    await App.look.init();
     if (config.preview && !S.settings().seeded && !S.all('classes').length) {
       await S.loadExamples().catch((err) => console.error(err));
     }

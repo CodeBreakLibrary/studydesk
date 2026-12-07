@@ -1,8 +1,8 @@
 /* Offline support. Online devices always get the newest files; the saved copy is used without a connection. */
-const CACHE = 'study-desk-v10';
+const CACHE = 'study-desk-v11';
 const SHELL = [
-  './', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/util.js', 'js/store.js', 'js/ai.js', 'js/google.js', 'js/sync.js', 'js/classes.js', 'js/calendar.js', 'js/more.js', 'js/music.js', 'js/app.js',
+  './', 'index.html', 'styles.css', 'early.js', 'config.js', 'manifest.webmanifest',
+  'js/util.js', 'js/store.js', 'js/ai.js', 'js/google.js', 'js/sync.js', 'js/classes.js', 'js/calendar.js', 'js/more.js', 'js/music.js', 'js/look.js', 'js/feel.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
 ];

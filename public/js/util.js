@@ -113,10 +113,16 @@ window.App = window.App || {};
     button.disabled = true;
     button.classList.add('busy');
     button.setAttribute('aria-busy', 'true');
-    try { await run(); } finally {
+    let failed = false;
+    try { await run(); } catch (err) { failed = true; throw err; } finally {
       button.disabled = false;
       button.classList.remove('busy');
       button.removeAttribute('aria-busy');
+      /* A brief tick shows it worked. */
+      if (!failed && button.isConnected) {
+        button.classList.add('ok');
+        setTimeout(() => button.classList.remove('ok'), 1100);
+      }
     }
   };
 

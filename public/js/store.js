@@ -156,6 +156,9 @@
     saveTypes: (list) => store.put('meta', { id: 'types', list }),
     links: () => (store.get('meta', 'links') || { list: [] }).list,
     saveLinks: (list) => store.put('meta', { id: 'links', list }),
+    removeFile: (id) => eraseFile(id),
+    look: () => store.cleanLook(store.get('meta', 'look') || {}),
+    saveLook: (changes) => store.put('meta', { ...store.look(), ...changes, id: 'look' }),
   };
 
   /* ---------- Backup ---------- */
@@ -182,6 +185,16 @@
   const text = (v, max = 200000) => (typeof v === 'string' ? v.slice(0, max) : '');
   const color = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : App.COLORS[0]);
   const id = (v) => (/^[a-z0-9]{1,40}$/i.test(v) ? v : null);
+
+  /* Appearance choices. Anything unknown falls back to the plain default. */
+  store.cleanLook = (m) => {
+    const hex = (v, fallback) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : fallback);
+    const range = (v, lo, hi, fallback) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : fallback);
+    return { id: 'look', mode: ['preset', 'color', 'gradient', 'photo'].includes(m.mode) ? m.mode : 'preset',
+      preset: typeof m.preset === 'string' && /^[a-z]{1,20}$/.test(m.preset) ? m.preset : 'plain',
+      color: hex(m.color, '#dfe8ff'), color2: hex(m.color2, '#f3e1ff'), angle: range(m.angle, 0, 360, 160), veil: range(m.veil, 20, 95, 60),
+      theme: ['auto', 'light', 'dark'].includes(m.theme) ? m.theme : 'auto', haptics: m.haptics !== false, labels: m.labels !== false };
+  };
 
   /* A backup is outside input, so every field is checked before it is stored. */
   store.readBackup = (json) => {
@@ -216,6 +229,7 @@
         const list = keep(m.list, (t) => ({ id: t.id, name: text(t.name, 40) || 'Type', color: color(t.color) }));
         if (list.length) data.meta.push({ id: 'types', list });
       }
+      if (m.id === 'look') data.meta.push(store.cleanLook(m));
       if (m.id === 'links') data.meta.push({ id: 'links', list: keep(m.list, (l) => ({ id: l.id, name: text(l.name, 60), url: U.safeUrl(l.url) })).filter((l) => l.url) });
     }
     try {
