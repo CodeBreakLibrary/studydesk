@@ -313,6 +313,16 @@
   }
 
   /* ---------- Classroom import ---------- */
+  /* Many requests at once can hit Google's rate limit, so a busy answer is retried a couple of times. */
+  async function apiRetry(url) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await api(url); } catch (err) {
+        if (attempt >= 2 || (err.status !== 429 && err.status !== 503)) throw err;
+        await new Promise((resolve) => { setTimeout(resolve, 800 * (attempt + 1)); });
+      }
+    }
+  }
+
   async function listAll(path, key) {
     const out = [];
     let page = '';
@@ -320,7 +330,7 @@
       const url = new URL(`https://classroom.googleapis.com/v1/${path}`);
       url.searchParams.set('pageSize', '100');
       if (page) url.searchParams.set('pageToken', page);
-      const data = await api(url.href);
+      const data = await apiRetry(url.href);
       out.push(...(data[key] || []));
       page = data.nextPageToken || '';
     } while (page);
@@ -363,29 +373,35 @@
     return { date: `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`, allDay: false, start: clock(end - 30), end: clock(end) };
   }
 
+  /* The class cell is made first, so it shows up in the app while its lessons are still on the way. */
+  async function ensureClass(course) {
+    const existing = S.where('classes', 'gc', course.id)[0];
+    if (existing) return existing;
+    const cls = { id: stableId('gc', course.id), createdAt: Date.now(), name: String(course.name || 'Class').slice(0, 80),
+      teacher: '', section: String(course.section || '').slice(0, 80), color: App.COLORS[S.all('classes').length % App.COLORS.length], gc: course.id };
+    await S.put('classes', cls);
+    return cls;
+  }
+
   async function importCourse(course, step) {
     const parts = [['courseWorkMaterials', 'courseWorkMaterial', 'materials'], ['courseWork', 'courseWork', 'classwork'], ['announcements', 'announcements', 'announcements']];
     const results = {};
     const failed = [];
-    for (const [path, key, label] of parts) {
-      step(`reading ${label}`);
+    /* The three lists are independent, so they download side by side. */
+    await Promise.all(parts.map(async ([path, key, label]) => {
       try { results[path] = await listAll(`courses/${encodeURIComponent(course.id)}/${path}`, key); } catch (err) {
         if (err.status === 401) throw err;
         console.warn(err);
         results[path] = [];
         failed.push(label);
       }
-    }
+      step(label);
+    }));
 
-    step('saving to this device');
-    const existing = S.where('classes', 'gc', course.id)[0];
-    const classId = existing ? existing.id : stableId('gc', course.id);
-    await saveStream(classId, course.id, results, failed);
-    const cls = existing || { id: stableId('gc', course.id), createdAt: Date.now(), name: String(course.name || 'Class').slice(0, 80),
-      teacher: '', section: String(course.section || '').slice(0, 80), color: App.COLORS[S.all('classes').length % App.COLORS.length], gc: course.id };
+    const cls = await ensureClass(course);
+    await saveStream(cls.id, course.id, results, failed);
     /* Anything imported before and since removed by the student stays removed. */
-    const seen = new Set(cls.gcSeen || []);
-    await S.put('classes', cls);
+    const seen = new Set(S.get('classes', cls.id).gcSeen || []);
     let lessons = 0;
     let deadlines = 0;
 
@@ -415,6 +431,7 @@
     }
 
     await S.put('classes', { ...S.get('classes', cls.id), gcSeen: [...seen] });
+    step('saving');
     return { lessons, deadlines, failed, name: cls.name };
   }
 
@@ -474,31 +491,108 @@
     });
   }
 
+  /* ---------- Importing in the background ---------- */
   let importing = false;
+  const loading = new Set(); // class ids whose lessons are still being downloaded
+
+  const countClasses = (n) => `${n} ${n === 1 ? 'class' : 'classes'}`;
+
+  /* The import runs behind a small banner, so the student can keep using the app. */
+  function importBanner() {
+    const bar = h('progress', { max: 1, value: 0, 'aria-label': 'Importing from Classroom' });
+    const title = h('strong', {}, 'Importing from Classroom');
+    const detail = h('p', { class: 'muted break', role: 'status' }, 'Starting\u2026');
+    const actions = h('div', { class: 'row' });
+    const box = h('div', { class: 'notice import' }, title, bar, detail, actions);
+    document.getElementById('notices').append(box);
+    return {
+      update(done, total, text) { bar.value = total ? done / total : 0; detail.textContent = text; },
+      remove: () => box.remove(),
+      finish(heading, text, buttons) {
+        title.textContent = heading;
+        detail.textContent = text;
+        bar.hidden = true;
+        actions.replaceChildren(...buttons.filter(Boolean), h('button', { type: 'button', class: 'btn', onclick: () => box.remove() }, 'Dismiss'));
+      },
+    };
+  }
+
+  /* Show newly arrived classes unless the student is in the middle of typing or has a dialog open. */
+  function refreshQuietly() {
+    const field = document.activeElement;
+    const typing = field && (field.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(field.tagName));
+    const route = (location.hash.slice(1) || 'classes').split('-')[0];
+    if (typing || document.querySelector('dialog[open]') || route === 'note' || route === 'lesson') return Promise.resolve();
+    return App.refresh();
+  }
+
   async function runImport(courses) {
     if (importing) { U.toast('An import is already running.'); return; }
     importing = true;
-    const progress = U.progress('Importing from Classroom');
+    const banner = importBanner();
     const total = courses.length * 4; // three downloads and one save per class
-    const done = [];
+    const results = new Array(courses.length);
+    const problems = [];
     let steps = 0;
+    let ready = 0;
+    let expired = false;
     try {
-      for (const [i, course] of courses.entries()) {
-        done.push(await importCourse(course, (what) => progress.update(steps++, total, `Class ${i + 1} of ${courses.length}: ${course.name}, ${what}`)));
-      }
-      progress.update(total, total, 'Done');
+      /* Make every class cell first, so they can all be opened straight away. */
+      const cells = [];
+      for (const course of courses) cells.push(await ensureClass(course));
+      for (const cls of cells) loading.add(cls.id);
+      await refreshQuietly();
+
+      const queue = courses.map((course, i) => i);
+      const worker = async () => {
+        while (queue.length && !expired) {
+          const i = queue.shift();
+          const course = courses[i];
+          try {
+            results[i] = await importCourse(course, (what) => {
+              steps++;
+              banner.update(steps, total, `${ready} of ${courses.length} classes ready. ${course.name}: ${what}`);
+            });
+          } catch (err) {
+            if (err.status === 401) { expired = true; token = null; } else { console.error(err); problems.push(course.name); }
+          }
+          loading.delete(cells[i].id);
+          if (results[i]) ready++;
+          banner.update(steps, total, `${ready} of ${courses.length} classes ready`);
+          await refreshQuietly();
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    } catch (err) {
+      console.error(err);
+      problems.push('the rest');
     } finally {
       importing = false;
-      progress.close();
-      await App.refresh();
+      loading.clear();
     }
-    const imported = new Set(courses.map((c) => c.id));
-    const classIds = new Set(S.all('classes').filter((c) => imported.has(c.gc)).map((c) => c.id));
+    await refreshQuietly();
+
+    const done = results.filter(Boolean);
+    if (expired || problems.length) {
+      const left = courses.filter((c, i) => !results[i]);
+      banner.finish(expired ? 'Google sign-in ran out' : 'Import didn\u2019t finish',
+        `${countClasses(done.length)} imported. ${expired ? 'Sign in again to get the other ' + left.length + '.' : 'Couldn\u2019t import ' + problems.join(', ') + '.'}`,
+        [h('button', { type: 'button', class: 'btn primary', onclick: (e) => U.busy(e.currentTarget, () => withAccess(CLASSROOM, async () => { banner.remove(); await runImport(left); })) }, 'Try again')]);
+      return;
+    }
+
+    const classIds = new Set(S.all('classes').filter((c) => courses.some((x) => x.id === c.gc)).map((c) => c.id));
     const links = savable(S.all('lessons').filter((l) => classIds.has(l.classId)));
-    const summary = U.modal({ title: 'Import finished', content: [h('ul', {}, done.map((r) => h('li', {},
-      `${r.name}: ${U.plural(r.lessons, 'new lesson')}, ${U.plural(r.deadlines, 'new deadline')}`,
-      r.failed.length ? `. Couldn\u2019t read ${r.failed.join(', ')}.` : ''))),
-    links.length > 0 && h('button', { type: 'button', class: 'btn primary', onclick: () => { summary.close(); saveFiles(links); } }, 'Show Drive files in the app')] });
+    const lessons = done.reduce((n, r) => n + r.lessons, 0);
+    const deadlines = done.reduce((n, r) => n + r.deadlines, 0);
+    const details = () => {
+      U.modal({ title: 'Import finished', content: h('ul', {}, done.map((r) => h('li', {},
+        `${r.name}: ${U.plural(r.lessons, 'new lesson')}, ${U.plural(r.deadlines, 'new deadline')}`,
+        r.failed.length ? `. Couldn\u2019t read ${r.failed.join(', ')}.` : ''))) });
+    };
+    banner.finish('Import finished', `${countClasses(done.length)}: ${U.plural(lessons, 'new lesson')}, ${U.plural(deadlines, 'new deadline')}.${done.some((r) => r.failed.length) ? ' Some parts couldn\u2019t be read.' : ''}`,
+      [h('button', { type: 'button', class: 'btn', onclick: details }, 'Details'),
+        links.length > 0 && h('button', { type: 'button', class: 'btn primary', onclick: () => saveFiles(links) }, 'Show Drive files in the app')]);
   }
 
   function chooseCourses() {
@@ -545,5 +639,5 @@
   /* Fetch Google's sign-in script early so the first tap can open the window. */
   const prepare = () => { if (enabled() && navigator.onLine) loadSignIn().catch(() => {}); };
 
-  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel, savable, saveFiles, renderStream };
+  App.google = { enabled, prepare, noteButtons, classroomButton, updateClass, panel, savable, saveFiles, renderStream, loading: (id) => loading.has(id) };
 })();

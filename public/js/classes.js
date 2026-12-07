@@ -87,7 +87,8 @@
           h('div', { class: 'cell-info' },
             h('p', {}, `${U.plural(S.where('lessons', 'classId', cls.id).length, 'lesson')} · ${U.plural(S.where('notes', 'classId', cls.id).length, 'note')}`),
             h('p', { class: 'next' }, next ? `${next.event.title}: ${U.relative(next.date).toLowerCase()}` : 'Nothing scheduled'),
-            cls.example && h('span', { class: 'tag' }, 'Example'))),
+            cls.example && h('span', { class: 'tag' }, 'Example'),
+            App.google.loading(cls.id) && h('span', { class: 'tag' }, 'Getting lessons\u2026'))),
         moreButton(`Options for ${cls.name}`, () => classMenu(cls)));
     })));
   }

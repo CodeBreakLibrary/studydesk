@@ -79,6 +79,9 @@ main > .tools { justify-content: flex-start; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 18px; border: 2px dashed var(--line); border-radius: 14px; color: var(--muted); }
 .notice { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 8px; background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; font-size: .9rem; }
 .notice p { flex: 1; min-width: 0; }
+.notice.import { flex-direction: column; align-items: stretch; gap: 8px; }
+.notice.import p { flex: none; }
+.notice.import .row { margin-top: 2px; }
 
 /* Press and busy feedback */
 .btn, .more, .filter, .segment > *, .tabs a, .tool, .cell, .date, .list li > a, .list li > button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform .1s, filter .1s, background-color .15s; }
